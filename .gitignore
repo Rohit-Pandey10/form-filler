@@ -3,4 +3,7 @@ node_modules/
 *.log
 .DS_Store
 graphify-out/
+data/*.json
+data/*.tmp
+!data/.gitkeep
 

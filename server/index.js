@@ -3,6 +3,8 @@ const cors = require('cors');
 const path = require('path');
 const dotenv = require('dotenv');
 const { v4: uuidv4 } = require('uuid');
+const { Groq } = require('groq-sdk');
+const { chromium } = require('playwright');
 
 // Load environment variables from .env
 dotenv.config();
@@ -12,7 +14,8 @@ const {
   runBatchFormAutomation,
   extractFormQuestions,
 } = require('./services/formAutomation');
-const { chromium } = require('playwright');
+const { detectIdentityFields } = require('./services/groqService');
+const quotaService = require('./services/quotaService');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -21,12 +24,29 @@ app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
+// Client tracking middleware (UUID in localStorage / Cookie / Header + IP counter)
+app.use((req, res, next) => {
+  let clientId = req.headers['x-client-id'];
+  if (!clientId && req.headers.cookie) {
+    const match = req.headers.cookie.match(/clientId=([^;]+)/);
+    if (match) clientId = match[1];
+  }
+  if (!clientId) {
+    clientId = uuidv4();
+    res.setHeader('Set-Cookie', `clientId=${clientId}; Path=/; HttpOnly; SameSite=Lax; Max-Age=315360000`);
+  }
+  req.clientId = clientId;
+  const forwarded = req.headers['x-forwarded-for'];
+  req.clientIp = (forwarded ? String(forwarded).split(',')[0].trim() : null) || req.ip || req.socket?.remoteAddress || '127.0.0.1';
+  next();
+});
+
 // Serve frontend static assets
 app.use(express.static(path.join(__dirname, '../client')));
 
 /**
  * In-Memory Batch State Manager
- * Key: batchId -> Value: { id, total, completed, failed, status, logs, results, aborted, clients: Set<res> }
+ * Key: batchId -> Value: { id, total, completed, failed, status, logs, results, aborted, paused, clients: Set<res> }
  */
 const batches = new Map();
 
@@ -68,9 +88,50 @@ app.get('/api/health', (req, res) => {
 });
 
 /**
- * Endpoint: Parse questions only (for preview or manual review before filling)
+ * Quota Usage Endpoint
  */
-app.post('/api/parse', async (req, res) => {
+app.get('/api/usage', (req, res) => {
+  const clientId = req.headers['x-client-id'] || req.clientId;
+  const usage = quotaService.getUsage(clientId, req.clientIp);
+  res.json({
+    clientId,
+    ...usage,
+  });
+});
+
+/**
+ * Validate Groq API Key
+ * Never logs the key. Makes a cheap Groq models list call.
+ */
+app.post('/api/validate-key', async (req, res) => {
+  const apiKey = req.headers['x-groq-key'] || req.body.apiKey;
+  if (!apiKey || typeof apiKey !== 'string' || !apiKey.trim()) {
+    return res.status(400).json({ valid: false, status: 'Invalid key', error: 'No API key provided.' });
+  }
+
+  try {
+    const groq = new Groq({ apiKey: apiKey.trim() });
+    await groq.models.list();
+    return res.json({ valid: true, status: 'Valid' });
+  } catch (err) {
+    const msg = (err.message || '').toLowerCase();
+    const status = err.status || (err.error && err.error.code) || '';
+
+    if (status === 401 || msg.includes('401') || msg.includes('invalid') || msg.includes('unauthorized')) {
+      return res.json({ valid: false, status: 'Invalid key', error: 'Invalid API key.' });
+    }
+    if (status === 429 || msg.includes('429') || msg.includes('rate limit')) {
+      return res.json({ valid: false, status: 'Rate limited', error: 'Groq rate limit reached.' });
+    }
+    return res.json({ valid: false, status: 'Invalid key', error: err.message || 'Validation failed.' });
+  }
+});
+
+/**
+ * Endpoint: Parse questions only (for preview or manual review before filling)
+ * Both /api/parse and /api/parse-form are supported.
+ */
+async function handleParseForm(req, res) {
   const { formUrl } = req.body;
   if (!formUrl) {
     return res.status(400).json({ error: 'formUrl is required.' });
@@ -85,45 +146,118 @@ app.post('/api/parse', async (req, res) => {
     const page = await browser.newPage();
     await page.goto(formUrl, { waitUntil: 'networkidle', timeout: 30000 });
     const questions = await extractFormQuestions(page);
-    return res.json({ success: true, questionsCount: questions.length, questions });
+
+    const formTitle = await page.evaluate(() => {
+      const el = document.querySelector('div[role="heading"], h1, .header-title, .freebirdFormviewerViewHeaderTitle, .M7eMe');
+      return el ? el.textContent.trim().replace(/\s+/g, ' ') : '';
+    });
+
+    const hasIdentityFields = detectIdentityFields(questions);
+
+    return res.json({
+      success: true,
+      questionsCount: questions.length,
+      questions,
+      hasIdentityFields,
+      formTitle: formTitle || 'Google Form Survey',
+    });
   } catch (err) {
     console.error('Extraction error:', err);
     return res.status(500).json({ success: false, error: err.message });
   } finally {
     if (browser) await browser.close().catch(() => {});
   }
+}
+
+app.post('/api/parse', handleParseForm);
+app.post('/api/parse-form', handleParseForm);
+
+/**
+ * Endpoint: Get candidate Groq models.
+ */
+app.get('/api/models', (req, res) => {
+  res.json({
+    primary: process.env.GROQ_MODEL || 'openai/gpt-oss-20b',
+    models: [
+      { id: 'openai/gpt-oss-20b', name: 'GPT-OSS 20B (Fast & Reliable)' },
+      { id: 'llama-3.1-8b-instant', name: 'Llama 3.1 8B Instant (Ultra-Fast)' },
+      { id: 'qwen/qwen3.8-27b', name: 'Qwen 2.5 32B / 27B (High Quality)' },
+      { id: 'openai/gpt-oss-120b', name: 'GPT-OSS 120B (Deep Reasoning)' },
+      { id: 'llama-3.3-70b-versatile', name: 'Llama 3.3 70B Versatile' },
+    ],
+  });
 });
 
 /**
  * Endpoint: Start a bulk submission batch (1 to 50 responses).
- * Returns batchId immediately; client then subscribes to SSE stream via /api/stream-progress/:batchId.
+ * Supports both /api/batch-start and /api/start-batch.
  */
-app.post('/api/batch-start', async (req, res) => {
+async function handleBatchStart(req, res) {
   const {
     formUrl,
     count = 5,
     userContext = '',
-    apiKey = null,
     mockAi = false,
+    dryRun = false,
+    model = null,
     minDelayMs = 3000,
     maxDelayMs = 7000,
+    regionFlavor = 'india',
+    hinglishLevel = 'off',
+    ageRange = [18, 45],
+    archetypeWeights = null,
+    chaos = 25,
+    cachedQuestions = null,
   } = req.body;
 
   if (!formUrl) {
     return res.status(400).json({ error: 'formUrl is required.' });
   }
 
-  const numResponses = Math.min(Math.max(parseInt(count, 10) || 1, 1), 50);
-  const hasKey = apiKey || process.env.GROQ_API_KEY;
-  const useMock = mockAi === true || mockAi === 'true' || (!hasKey && mockAi !== false);
+  // Precedence: User-provided key (X-Groq-Key or req.body.apiKey) is first preference, fallback to env
+  const userKey = (req.headers['x-groq-key'] || req.body.apiKey || '').trim() || null;
+  const effectiveKey = userKey || process.env.GROQ_API_KEY || null;
 
-  if (!hasKey && !useMock) {
+  const isDryRun = Boolean(dryRun);
+  let numResponses = Math.max(parseInt(count, 10) || 1, 1);
+
+  if (isDryRun) {
+    // Dry runs capped at 10 per batch and do not count against quota
+    numResponses = Math.min(numResponses, 10);
+  } else {
+    numResponses = Math.min(numResponses, 50);
+  }
+
+  const clientId = req.headers['x-client-id'] || req.clientId;
+  const clientIp = req.clientIp;
+
+  // Check quota for live runs
+  if (!isDryRun) {
+    const reservation = quotaService.reserve(clientId, clientIp, numResponses);
+    if (!reservation.allowed) {
+      return res.status(429).json({
+        error: 'quota_exceeded',
+        message: `Quota exceeded. You have ${reservation.remaining} responses remaining.`,
+        used: reservation.used,
+        limit: reservation.limit,
+        remaining: reservation.remaining,
+      });
+    }
+  }
+
+  const useMock = mockAi === true || mockAi === 'true' || (!effectiveKey && mockAi !== false);
+
+  if (!effectiveKey && !useMock && !isDryRun) {
     return res.status(400).json({
-      error: 'GROQ_API_KEY is not configured on the server. Please provide an API key or enable Mock Mode.',
+      error: 'no_api_key',
+      message: 'No Groq API key configured. Please set your key in Settings or add GROQ_API_KEY.',
     });
   }
 
   const batchId = uuidv4();
+  let committedCount = 0;
+  const reservedCount = isDryRun ? 0 : numResponses;
+
   const batchState = {
     id: batchId,
     formUrl,
@@ -131,30 +265,56 @@ app.post('/api/batch-start', async (req, res) => {
     completed: 0,
     failed: 0,
     status: 'running',
+    paused: false,
+    dryRun: isDryRun,
     logs: [],
     results: [],
     aborted: false,
     clients: new Set(),
     createdAt: Date.now(),
+    clientId,
+    clientIp,
+    options: {
+      count: numResponses,
+      userContext,
+      dryRun: isDryRun,
+      model,
+      regionFlavor,
+      hinglishLevel,
+      ageRange,
+      chaos,
+    },
   };
 
   batches.set(batchId, batchState);
 
-  // Kick off the background batch automation
+  // Background batch execution
   (async () => {
     try {
-      addBatchLog(batchState, 'info', `Batch initialized for ${numResponses} responses.`, 'fetching');
+      const modeTag = isDryRun ? '[DRY RUN] ' : '';
+      addBatchLog(batchState, 'info', `${modeTag}Batch initialized for ${numResponses} responses.`, 'fetching');
 
       await runBatchFormAutomation({
         batchId,
         formUrl,
         count: numResponses,
         userContext,
-        apiKey: apiKey || process.env.GROQ_API_KEY,
+        apiKey: effectiveKey,
         mockAi: useMock,
         minDelayMs: parseInt(minDelayMs, 10) || 3000,
         maxDelayMs: parseInt(maxDelayMs, 10) || 7000,
+        dryRun: isDryRun,
+        model: model || process.env.GROQ_MODEL || null,
+        advanced: {
+          regionFlavor,
+          hinglishLevel,
+          ageRange,
+          archetypeWeights,
+          chaos: parseInt(chaos, 10) || 25,
+        },
+        cachedQuestions,
         isAborted: () => batchState.aborted,
+        isPaused: () => batchState.paused,
         onLog: (level, msg, step) => addBatchLog(batchState, level, msg, step),
         onProgress: (progress) => {
           batchState.completed = progress.completed;
@@ -162,6 +322,12 @@ app.post('/api/batch-start', async (req, res) => {
           if (progress.status) batchState.status = progress.status;
           if (progress.currentResult) {
             batchState.results.push(progress.currentResult);
+
+            // Quota: Only live submissions count, 1 per successfully submitted response
+            if (!isDryRun && progress.currentResult.success) {
+              committedCount++;
+              quotaService.commit(clientId, clientIp, 1);
+            }
           }
 
           broadcastToBatch(batchState, 'progress', {
@@ -171,13 +337,15 @@ app.post('/api/batch-start', async (req, res) => {
             completed: batchState.completed,
             failed: batchState.failed,
             status: batchState.status,
+            paused: batchState.paused,
+            dryRun: batchState.dryRun,
             currentResult: progress.currentResult || null,
             isFinal: progress.isFinal || false,
           });
         },
       });
 
-      if (!batchState.aborted) {
+      if (!batchState.aborted && batchState.status !== 'stopped') {
         batchState.status = 'completed';
       }
       broadcastToBatch(batchState, 'complete', {
@@ -186,6 +354,7 @@ app.post('/api/batch-start', async (req, res) => {
         completed: batchState.completed,
         failed: batchState.failed,
         status: batchState.status,
+        dryRun: batchState.dryRun,
         results: batchState.results,
       });
     } catch (err) {
@@ -193,6 +362,11 @@ app.post('/api/batch-start', async (req, res) => {
       batchState.status = 'error';
       addBatchLog(batchState, 'error', `Batch unhandled error: ${err.message}`);
       broadcastToBatch(batchState, 'error', { batchId, error: err.message });
+    } finally {
+      // Release any uncommitted reservation back to quota
+      if (!isDryRun && reservedCount > committedCount) {
+        quotaService.release(clientId, clientIp, reservedCount - committedCount);
+      }
     }
   })();
 
@@ -201,9 +375,13 @@ app.post('/api/batch-start', async (req, res) => {
     batchId,
     total: numResponses,
     status: 'running',
+    dryRun: isDryRun,
     streamUrl: `/api/stream-progress/${batchId}`,
   });
-});
+}
+
+app.post('/api/batch-start', handleBatchStart);
+app.post('/api/start-batch', handleBatchStart);
 
 /**
  * SSE Endpoint: Stream real-time progress and logs for a batch.
@@ -228,6 +406,8 @@ app.get('/api/stream-progress/:batchId', (req, res) => {
   const initialPayload = {
     batchId,
     status: batch.status,
+    paused: Boolean(batch.paused),
+    dryRun: Boolean(batch.dryRun),
     total: batch.total,
     completed: batch.completed,
     failed: batch.failed,
@@ -236,20 +416,85 @@ app.get('/api/stream-progress/:batchId', (req, res) => {
   };
   res.write(`event: init\ndata: ${JSON.stringify(initialPayload)}\n\n`);
 
-  // If already finished before client connected
   if (batch.status === 'completed' || batch.status === 'stopped' || batch.status === 'error') {
     res.write(`event: complete\ndata: ${JSON.stringify(initialPayload)}\n\n`);
   }
 
+  // Server heartbeat comment every 15s to keep connection alive
+  const heartbeatInterval = setInterval(() => {
+    try {
+      res.write(':\n\n');
+    } catch (e) {
+      clearInterval(heartbeatInterval);
+    }
+  }, 15000);
+
   req.on('close', () => {
+    clearInterval(heartbeatInterval);
     batch.clients.delete(res);
   });
 });
 
 /**
- * Endpoint: Cancel / Stop an active batch cleanly.
+ * Pause batch handler
  */
-app.post('/api/batch-stop/:batchId', (req, res) => {
+function handlePause(req, res) {
+  const { batchId } = req.params;
+  const batch = batches.get(batchId);
+
+  if (!batch) {
+    return res.status(404).json({ error: `Batch '${batchId}' not found.` });
+  }
+
+  batch.paused = true;
+  batch.status = 'paused';
+  addBatchLog(batch, 'warn', 'Batch paused by user.');
+  broadcastToBatch(batch, 'paused', {
+    batchId,
+    status: 'paused',
+    completed: batch.completed,
+    failed: batch.failed,
+    total: batch.total,
+  });
+
+  return res.json({ success: true, status: 'paused', batchId });
+}
+
+app.post('/api/pause-batch/:batchId', handlePause);
+app.post('/api/batch-pause/:batchId', handlePause);
+
+/**
+ * Resume batch handler
+ */
+function handleResume(req, res) {
+  const { batchId } = req.params;
+  const batch = batches.get(batchId);
+
+  if (!batch) {
+    return res.status(404).json({ error: `Batch '${batchId}' not found.` });
+  }
+
+  batch.paused = false;
+  batch.status = 'running';
+  addBatchLog(batch, 'info', 'Batch resumed by user.');
+  broadcastToBatch(batch, 'resumed', {
+    batchId,
+    status: 'running',
+    completed: batch.completed,
+    failed: batch.failed,
+    total: batch.total,
+  });
+
+  return res.json({ success: true, status: 'running', batchId });
+}
+
+app.post('/api/resume-batch/:batchId', handleResume);
+app.post('/api/batch-resume/:batchId', handleResume);
+
+/**
+ * Cancel / Stop batch handler
+ */
+function handleStop(req, res) {
   const { batchId } = req.params;
   const batch = batches.get(batchId);
 
@@ -258,6 +503,7 @@ app.post('/api/batch-stop/:batchId', (req, res) => {
   }
 
   batch.aborted = true;
+  batch.paused = false;
   batch.status = 'stopped';
   addBatchLog(batch, 'warn', 'Cancel request received. Aborting remaining submissions...');
   broadcastToBatch(batch, 'stopped', {
@@ -273,6 +519,33 @@ app.post('/api/batch-stop/:batchId', (req, res) => {
     message: 'Batch cancellation requested.',
     status: 'stopped',
   });
+}
+
+app.post('/api/batch-stop/:batchId', handleStop);
+app.post('/api/stop-batch/:batchId', handleStop);
+
+/**
+ * Endpoint: Get currently active/running batch.
+ */
+app.get('/api/active-batch', (req, res) => {
+  for (const [id, batch] of batches.entries()) {
+    if (batch.status === 'running' || batch.status === 'paused') {
+      return res.json({
+        active: true,
+        batchId: id,
+        id,
+        formUrl: batch.formUrl,
+        total: batch.total,
+        completed: batch.completed,
+        failed: batch.failed,
+        status: batch.status,
+        paused: Boolean(batch.paused),
+        dryRun: Boolean(batch.dryRun),
+        createdAt: batch.createdAt,
+      });
+    }
+  }
+  return res.json({ active: false });
 });
 
 /**
@@ -289,11 +562,14 @@ app.get('/api/batch-status/:batchId', (req, res) => {
   return res.json({
     batchId,
     status: batch.status,
+    paused: Boolean(batch.paused),
     total: batch.total,
     completed: batch.completed,
     failed: batch.failed,
     logsCount: batch.logs.length,
     resultsCount: batch.results.length,
+    results: batch.results,
+    logs: batch.logs,
   });
 });
 
@@ -315,10 +591,10 @@ app.all('/api/parse-and-fill', async (req, res) => {
     return res.status(400).json({ error: 'formUrl is required.' });
   }
 
-  const hasKey = apiKey || process.env.GROQ_API_KEY;
-  const useMock = mockAi === true || mockAi === 'true' || (!hasKey && mockAi !== false);
+  const effectiveKey = (req.headers['x-groq-key'] || apiKey || '').trim() || process.env.GROQ_API_KEY || null;
+  const useMock = mockAi === true || mockAi === 'true' || (!effectiveKey && mockAi !== false);
 
-  if (!hasKey && !useMock) {
+  if (!effectiveKey && !useMock) {
     return res.status(400).json({
       error: 'GROQ_API_KEY is not configured on the server. Please supply an API key in the request or enable Demo / Mock Mode.',
     });
@@ -350,7 +626,7 @@ app.all('/api/parse-and-fill', async (req, res) => {
       const result = await runFormAutomation({
         formUrl,
         userContext,
-        apiKey: apiKey || process.env.GROQ_API_KEY,
+        apiKey: effectiveKey,
         mockAi: useMock,
         onLog,
       });
@@ -377,7 +653,7 @@ app.all('/api/parse-and-fill', async (req, res) => {
       const result = await runFormAutomation({
         formUrl,
         userContext,
-        apiKey: apiKey || process.env.GROQ_API_KEY,
+        apiKey: effectiveKey,
         mockAi: useMock,
         onLog,
       });
@@ -393,6 +669,10 @@ app.all('/api/parse-and-fill', async (req, res) => {
 // Serve the mock form endpoint for instant local end-to-end verification
 app.get('/mock-form', (req, res) => {
   res.sendFile(path.join(__dirname, '../test/mock-form.html'));
+});
+
+app.get('/no-identity-form', (req, res) => {
+  res.sendFile(path.join(__dirname, '../test/no-identity-form.html'));
 });
 
 // Catch-all route to serve SPA

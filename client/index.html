@@ -3,491 +3,548 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FormFiller AI — Automated Google Form Submissions</title>
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <title>FormAuto — Automated Form Evaluation</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
-            mono: ['JetBrains Mono', 'Menlo', 'monospace'],
-          },
-          colors: {
-            brand: {
-              50: '#eef2ff',
-              100: '#e0e7ff',
-              500: '#6366f1',
-              600: '#4f46e5',
-              700: '#4338ca',
-            }
-          }
-        }
-      }
-    }
-  </script>
-  <style>
-    /* Custom scrollbar */
-    .terminal-scroll::-webkit-scrollbar {
-      width: 6px;
-      height: 6px;
-    }
-    .terminal-scroll::-webkit-scrollbar-track {
-      background: #0f172a;
-    }
-    .terminal-scroll::-webkit-scrollbar-thumb {
-      background: #334155;
-      border-radius: 3px;
-    }
-    .terminal-scroll::-webkit-scrollbar-thumb:hover {
-      background: #475569;
-    }
-    .light-scroll::-webkit-scrollbar {
-      width: 6px;
-      height: 6px;
-    }
-    .light-scroll::-webkit-scrollbar-track {
-      background: #f8fafc;
-    }
-    .light-scroll::-webkit-scrollbar-thumb {
-      background: #cbd5e1;
-      border-radius: 3px;
-    }
-    .light-scroll::-webkit-scrollbar-thumb:hover {
-      background: #94a3b8;
-    }
-  </style>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css" />
 </head>
-<body class="bg-slate-50 text-slate-800 min-h-screen font-sans antialiased selection:bg-indigo-600 selection:text-white">
+<body>
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
-  <!-- Navbar -->
-  <header class="border-b border-slate-200 bg-white/90 backdrop-blur sticky top-0 z-50">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-      <div class="flex items-center space-x-3">
-        <div class="w-9 h-9 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-sm shadow-indigo-600/30">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
-          </svg>
-        </div>
-        <div>
-          <div class="flex items-center gap-2">
-            <span class="text-base font-semibold tracking-tight text-slate-900">Form<span class="text-indigo-600">Filler</span></span>
-            <span class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/60">Bulk v2.0</span>
-          </div>
-          <p class="text-xs text-slate-500 hidden sm:block">AI-powered bulk submissions with dynamic statistical variance</p>
-        </div>
-      </div>
-
-      <!-- Header Status & Links -->
-      <div class="flex items-center space-x-3">
-        <div id="serverStatusBadge" class="flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/70">
-          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span id="serverStatusText">Connecting...</span>
-        </div>
-        <a href="/mock-form" target="_blank" class="text-xs font-medium text-slate-600 hover:text-indigo-600 transition flex items-center gap-1 border border-slate-200 rounded-md px-2.5 py-1 bg-white hover:bg-slate-50 shadow-2xs">
-          <span>Sample Mock Form</span>
-          <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
-        </a>
+  <!-- Modal Dialog -->
+  <div id="modalBackdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal">
+      <div id="modalTitle" class="modal-header">Confirmation</div>
+      <div id="modalMessage" class="modal-body">Are you sure you want to proceed?</div>
+      <div class="modal-footer">
+        <button id="modalCancelBtn" class="btn btn-secondary btn-sm" type="button">Cancel</button>
+        <button id="modalConfirmBtn" class="btn btn-primary btn-sm" type="button">Confirm</button>
       </div>
     </div>
-  </header>
+  </div>
 
-  <!-- Main Container -->
-  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+  <!-- Row Inspector Drawer -->
+  <div id="drawerBackdrop" class="drawer-backdrop" aria-hidden="true"></div>
+  <aside id="respondentDrawer" class="drawer" aria-labelledby="drawerTitle" aria-hidden="true">
+    <div class="drawer-header">
+      <h3 id="drawerTitle" class="drawer-title">Response Inspector</h3>
+      <button id="closeDrawerBtn" class="btn btn-secondary btn-sm" aria-label="Close drawer" type="button">Close</button>
+    </div>
+    <div id="drawerBody" class="drawer-body">
+      <!-- Drawer contents populated via app.js -->
+    </div>
+  </aside>
 
-    <!-- Primary Configuration Card -->
-    <div class="bg-white border border-slate-200 rounded-xl p-6 shadow-sm space-y-6">
-      <div class="border-b border-slate-100 pb-4">
-        <h1 class="text-lg font-semibold text-slate-900">Configure Bulk Form Run</h1>
-        <p class="text-xs text-slate-500 mt-0.5">Submit 1 to 50 realistic responses with anti-bot timing jitter, isolated browser sessions, and non-consensus persona distributions.</p>
+  <!-- Application Shell -->
+  <div class="app-container">
+    <!-- Fixed Sidebar (232px) -->
+    <nav class="sidebar" id="sidebar" aria-label="Main Navigation">
+      <div class="sidebar-header">
+        <a href="#" class="brand-text" aria-label="FormAuto Homepage">FormAuto</a>
       </div>
 
-      <form id="fillForm" class="space-y-6" onsubmit="event.preventDefault(); startBatchSubmissions();">
-        <!-- Form URL Input -->
-        <div>
-          <div class="flex items-center justify-between mb-1.5">
-            <label for="formUrl" class="text-xs font-semibold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-              <span>Google Form URL</span>
-              <span class="text-rose-500">*</span>
-            </label>
-            <button type="button" onclick="loadMockFormUrl()" class="text-xs text-indigo-600 hover:text-indigo-700 font-medium transition flex items-center gap-1">
-              <span>Load Mock Form URL</span>
-            </button>
+      <div class="sidebar-nav">
+        <button class="nav-link active" data-view="new-batch" id="navNewBatch" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <span>New Batch</span>
+        </button>
+
+        <button class="nav-link" data-view="live-run" id="navLiveRun" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span>Live Run</span>
+          <span id="liveActiveDot" class="nav-badge active" style="display: none;">Active</span>
+        </button>
+
+        <button class="nav-link" data-view="history" id="navHistory" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>
+          <span>History</span>
+          <span id="historyCountBadge" class="nav-badge">0</span>
+        </button>
+
+        <button class="nav-link" data-view="settings" id="navSettings" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Settings</span>
+        </button>
+      </div>
+
+      <!-- Sidebar Bottom: Usage Meter -->
+      <div class="sidebar-footer">
+        <div class="usage-meter">
+          <div class="usage-meter-header">
+            <span class="usage-meter-title">Usage Quota</span>
+            <span id="sidebarUsageText" class="usage-meter-text">0 of 200 used</span>
           </div>
-          <div class="relative">
-            <input
-              type="url"
-              id="formUrl"
-              required
-              placeholder="https://docs.google.com/forms/d/e/.../viewform"
-              class="w-full bg-white border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition font-mono pr-20"
-            />
-            <button
-              type="button"
-              onclick="document.getElementById('formUrl').value = '';"
-              class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-500 hover:text-slate-700 px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 transition font-medium"
-            >
-              Clear
-            </button>
+          <div class="usage-bar-track">
+            <div id="sidebarUsageBar" class="usage-bar-fill"></div>
           </div>
         </div>
+      </div>
+    </nav>
 
-        <!-- Bulk Responses Stepper & Controls -->
-        <div class="p-4 rounded-lg bg-slate-50/80 border border-slate-200/90 space-y-3">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <label for="responseCount" class="text-xs font-semibold uppercase tracking-wider text-slate-700">
-                Number of Responses (1 to 50)
-              </label>
-              <p class="text-xs text-slate-500 mt-0.5">Generates distinct technical literacy archetypes (unaware, casual, hyper-vigilant) to prevent 100% consensus clustering.</p>
+    <!-- Main Content Area -->
+    <div class="main-wrapper">
+      <!-- Page Topbar Header -->
+      <header class="page-topbar">
+        <div class="page-title-wrap">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <button id="menuToggleBtn" class="menu-toggle" aria-label="Toggle navigation" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+            </button>
+            <h1 id="pageTitleBreadcrumb" class="page-title">New Batch Setup</h1>
+          </div>
+          <p id="pageDescriptionText" class="page-description">Configure target Google Form, distribution profiles, and submission parameters.</p>
+        </div>
+
+        <div class="topbar-actions">
+          <div id="healthBadge" class="health-indicator" title="Backend health">
+            <span class="status-dot green"></span>
+            <span id="healthLabel">Connected</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Reconnecting Banner (SSE) -->
+      <div id="reconnectingBanner" class="reconnecting-banner">
+        <span class="status-dot amber"></span>
+        <span>Connection interrupted. Reconnecting to batch stream...</span>
+      </div>
+
+      <!-- ============================================================ -->
+      <!-- VIEW 1: New Batch Setup & Live Run Split Dashboard -->
+      <!-- ============================================================ -->
+      <main id="view-new-batch" class="view-container active">
+        <div class="new-batch-layout">
+          <!-- Left Column: Configuration Card (24px padding) -->
+          <div class="card" id="configCard">
+            <div class="card-header">
+              <h2 class="card-title">Configuration</h2>
+              <button id="quickFillMockBtn" class="btn btn-secondary btn-sm" type="button">
+                Load Mock Form
+              </button>
             </div>
 
-            <!-- Number Input Stepper -->
-            <div class="flex items-center space-x-1.5">
-              <button
-                type="button"
-                onclick="adjustResponseCount(-1)"
-                class="w-8 h-8 rounded-md bg-white hover:bg-slate-100 text-slate-700 font-bold flex items-center justify-center border border-slate-300 shadow-2xs transition"
-              >
-                -
-              </button>
-              <input
-                type="number"
-                id="responseCount"
-                min="1"
-                max="50"
-                value="5"
-                oninput="updateCountButtons()"
-                class="w-14 bg-white border border-slate-300 rounded-md py-1 text-center text-sm font-semibold text-indigo-600 focus:outline-none focus:border-indigo-500 font-mono"
-              />
-              <button
-                type="button"
-                onclick="adjustResponseCount(1)"
-                class="w-8 h-8 rounded-md bg-white hover:bg-slate-100 text-slate-700 font-bold flex items-center justify-center border border-slate-300 shadow-2xs transition"
-              >
-                +
-              </button>
-            </div>
-          </div>
+            <div class="card-body">
+              <!-- Step 1: Form URL -->
+              <section class="form-section">
+                <label class="section-label" for="formUrlInput">1. Form URL</label>
+                <div class="input-group">
+                  <input
+                    type="url"
+                    id="formUrlInput"
+                    class="input-text"
+                    placeholder="https://docs.google.com/forms/d/e/.../viewform"
+                    required
+                  />
+                  <button id="pasteUrlBtn" class="btn btn-secondary btn-sm" type="button">Paste</button>
+                  <button id="parseFormBtn" class="btn btn-secondary btn-sm" type="button">Parse</button>
+                </div>
+                <div class="helper-text" id="urlValidationMsg">Enter a valid Google Form or forms.gle URL.</div>
+                <div class="helper-text" id="parseStatusText" style="display: none;"></div>
 
-          <!-- Quick Preset Chips -->
-          <div class="flex flex-wrap items-center gap-1.5 text-xs pt-1">
-            <span class="text-slate-500 font-medium mr-1">Presets:</span>
-            <button type="button" onclick="setResponseCount(1)" class="count-pill px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 shadow-2xs transition font-medium">1</button>
-            <button type="button" onclick="setResponseCount(3)" class="count-pill px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 shadow-2xs transition font-medium">3</button>
-            <button type="button" onclick="setResponseCount(5)" class="count-pill px-2.5 py-1 rounded-md bg-indigo-600 text-white font-semibold border border-indigo-600 shadow-2xs transition">5 (Default)</button>
-            <button type="button" onclick="setResponseCount(10)" class="count-pill px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 shadow-2xs transition font-medium">10</button>
-            <button type="button" onclick="setResponseCount(25)" class="count-pill px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 shadow-2xs transition font-medium">25</button>
-            <button type="button" onclick="setResponseCount(50)" class="count-pill px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 shadow-2xs transition font-medium">50 (Max)</button>
-          </div>
-        </div>
+                <!-- Form Preview -->
+                <div id="formPreviewWrap" style="display: none;" class="preview-card">
+                  <div class="preview-header">
+                    <span id="previewHeaderTitle">Extracted Questions</span>
+                    <span id="previewQuestionCountBadge" class="badge badge-http">0 Questions</span>
+                  </div>
+                  <div id="previewQuestionsList" class="preview-list"></div>
+                </div>
 
-        <!-- User Persona / Context Input -->
-        <div>
-          <div class="flex items-center justify-between mb-1.5">
-            <label for="userContext" class="text-xs font-semibold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-              <span>Base Population Context</span>
-              <span class="text-slate-400 font-normal lowercase">(optional)</span>
-            </label>
-            <span class="text-xs text-slate-400">Guides the background context of respondents</span>
-          </div>
-          <textarea
-            id="userContext"
-            rows="2"
-            placeholder="e.g., Everyday computer users sharing their real experiences with email links and online accounts."
-            class="w-full bg-white border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition"
-          ></textarea>
+                <div id="parseErrorWrap" style="display: none;" class="helper-text error">
+                  <span id="parseErrorMessage">Extraction failed. Please verify URL.</span>
+                  <button id="retryParseBtn" class="btn btn-secondary btn-sm" type="button" style="margin-top: 4px;">Retry</button>
+                </div>
+              </section>
 
-          <!-- Quick Persona Presets -->
-          <div class="mt-2 flex flex-wrap gap-1.5 items-center text-xs">
-            <span class="text-slate-500 font-medium mr-1">Presets:</span>
-            <button type="button" onclick="setPresetPersona('senior-dev')" class="px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 shadow-2xs transition">
-              💻 Software Engineers
-            </button>
-            <button type="button" onclick="setPresetPersona('product-manager')" class="px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 shadow-2xs transition">
-              📊 Product Managers
-            </button>
-            <button type="button" onclick="setPresetPersona('student')" class="px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 shadow-2xs transition">
-              🎓 College Students
-            </button>
-            <button type="button" onclick="setPresetPersona('founder')" class="px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 shadow-2xs transition">
-              🚀 Tech Founders
-            </button>
-          </div>
-        </div>
+              <!-- Step 2: Response Count -->
+              <section class="form-section">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                  <label class="section-label" for="responseCountInput">2. Number of Responses</label>
+                  <span id="quotaRemainingBadge" class="helper-text tabular">Remaining quota: 200</span>
+                </div>
+                <div class="stepper-slider-row">
+                  <div class="stepper">
+                    <button id="stepperMinusBtn" class="stepper-btn" type="button">−</button>
+                    <input id="responseCountInput" class="stepper-input" type="text" value="5" min="1" max="50" />
+                    <button id="stepperPlusBtn" class="stepper-btn" type="button">+</button>
+                  </div>
+                  <div class="stepper-slider-flex">
+                    <input id="responseCountSlider" type="range" min="1" max="50" value="5" />
+                  </div>
+                </div>
+                <div class="chips-row">
+                  <button class="chip count-chip active" data-count="5" type="button">5</button>
+                  <button class="chip count-chip" data-count="10" type="button">10</button>
+                  <button class="chip count-chip" data-count="25" type="button">25</button>
+                  <button class="chip count-chip" data-count="50" type="button">50</button>
+                </div>
+              </section>
 
-        <!-- API Key & Fast Mode Configuration -->
-        <div class="pt-4 border-t border-slate-100">
-          <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <!-- Groq API Key Input -->
-            <div class="w-full sm:w-1/2">
-              <label for="apiKey" class="text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1 flex items-center justify-between">
-                <span>Groq API Key <span class="font-normal text-slate-400 lowercase">(from .env by default)</span></span>
-                <span id="apiKeyEnvIndicator" class="text-xs text-emerald-600 font-medium">Checking .env...</span>
+              <!-- Required Permission Checkbox -->
+              <label class="permission-checkbox-wrap">
+                <input type="checkbox" id="permissionCheckbox" required />
+                <span>I own this form or have permission to submit test responses to it.</span>
               </label>
-              <div class="relative">
-                <input
-                  type="password"
-                  id="apiKey"
-                  placeholder="gsk_..."
-                  class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 font-mono pr-10"
-                />
-                <button
-                  type="button"
-                  onclick="togglePasswordVisibility('apiKey')"
-                  class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs"
-                >
-                  👁️
+
+              <!-- Step 3: Context Instructions -->
+              <section class="form-section">
+                <label class="section-label" for="contextInput">3. Persona Context (Optional)</label>
+                <textarea
+                  id="contextInput"
+                  class="textarea"
+                  placeholder="e.g. Respondents are software engineers reviewing automated testing tools."
+                  maxlength="500"
+                ></textarea>
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                  <div class="chips-row">
+                    <button class="chip preset-chip" data-text="College students giving quick practical feedback between classes." type="button">Students</button>
+                    <button class="chip preset-chip" data-text="Experienced software developers evaluating API reliability." type="button">Engineers</button>
+                    <button class="chip preset-chip" data-text="Everyday consumer users with varied digital habits." type="button">Consumers</button>
+                  </div>
+                  <span id="charCount" class="helper-text tabular">0 / 500</span>
+                </div>
+              </section>
+
+              <!-- Step 4: Advanced Settings Accordion -->
+              <section class="accordion" id="advancedAccordion">
+                <button id="accordionToggleBtn" class="accordion-header" type="button">
+                  <span>Advanced Distribution Settings</span>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
                 </button>
+                <div class="accordion-body">
+                  <!-- Segmented: Region Flavor -->
+                  <div class="form-section">
+                    <label class="section-label">Region Demographic Flavor</label>
+                    <div class="segmented-control" id="regionFlavorControl">
+                      <button class="segmented-btn active" data-val="india" type="button">India (Default)</button>
+                      <button class="segmented-btn" data-val="neutral" type="button">Neutral / Global</button>
+                    </div>
+                  </div>
+
+                  <!-- Segmented: Hinglish Slang -->
+                  <div class="form-section">
+                    <label class="section-label">Hinglish Expression</label>
+                    <div class="segmented-control" id="hinglishControl">
+                      <button class="segmented-btn active" data-val="off" type="button">Off</button>
+                      <button class="segmented-btn" data-val="low" type="button">Low</button>
+                      <button class="segmented-btn" data-val="mixed" type="button">Mixed</button>
+                    </div>
+                  </div>
+
+                  <!-- Range Inputs: Age Range -->
+                  <div class="form-section">
+                    <label class="section-label">Age Range</label>
+                    <div class="range-pair">
+                      <input id="ageMinInput" class="range-compact-input" type="number" min="16" max="75" value="18" />
+                      <span class="range-separator">to</span>
+                      <input id="ageMaxInput" class="range-compact-input" type="number" min="16" max="75" value="45" />
+                    </div>
+                    <div class="helper-text">Minimum and maximum respondent age in years.</div>
+                  </div>
+
+                  <!-- Range Inputs: Anti-Bot Delay -->
+                  <div class="form-section">
+                    <label class="section-label">Anti-Bot Jitter Delay (Seconds)</label>
+                    <div class="range-pair">
+                      <input id="delayMinInput" class="range-compact-input" type="number" min="1" max="30" value="3" />
+                      <span class="range-separator">to</span>
+                      <input id="delayMaxInput" class="range-compact-input" type="number" min="1" max="60" value="7" />
+                    </div>
+                    <div class="helper-text">Natural randomized delay between consecutive submissions.</div>
+                  </div>
+
+                  <!-- Archetype Distribution Mix (Grid Layout) -->
+                  <div class="form-section">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                      <label class="section-label">Archetype Mix</label>
+                      <button id="randomizeMixBtn" class="btn btn-secondary btn-sm" type="button">Randomize</button>
+                    </div>
+
+                    <div class="archetype-mix-container">
+                      <div class="archetype-row">
+                        <span class="archetype-label" title="Unaware / Non-Tech">Unaware / Non-Tech</span>
+                        <input id="weightUnaware" type="range" min="5" max="50" value="25" />
+                        <span id="weightUnawareVal" class="archetype-value">25%</span>
+                      </div>
+                      <div class="archetype-row">
+                        <span class="archetype-label" title="Average Busy Casual User">Average Busy User</span>
+                        <input id="weightCasual" type="range" min="10" max="60" value="40" />
+                        <span id="weightCasualVal" class="archetype-value">40%</span>
+                      </div>
+                      <div class="archetype-row">
+                        <span class="archetype-label" title="Hyper-Vigilant / Tech Savvy">Tech Savvy / Alert</span>
+                        <input id="weightSavvy" type="range" min="5" max="50" value="20" />
+                        <span id="weightSavvyVal" class="archetype-value">20%</span>
+                      </div>
+                      <div class="archetype-row">
+                        <span class="archetype-label" title="Past Victim / Cautious Learner">Past Victim / Cautious</span>
+                        <input id="weightPastVictim" type="range" min="5" max="40" value="10" />
+                        <span id="weightPastVictimVal" class="archetype-value">10%</span>
+                      </div>
+                      <div class="archetype-row">
+                        <span class="archetype-label" title="Wildcard / Unpredictable">Wildcard / Contrarian</span>
+                        <input id="weightWildcard" type="range" min="1" max="30" value="5" />
+                        <span id="weightWildcardVal" class="archetype-value">5%</span>
+                      </div>
+
+                      <div id="archetypeTotalLine" class="archetype-total-line">
+                        <span>Total:</span>
+                        <span id="archetypeTotalVal">100%</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Variance & Chaos Level -->
+                  <div class="form-section">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                      <label class="section-label">Variance & Chaos</label>
+                      <span id="chaosVal" class="helper-text tabular">25%</span>
+                    </div>
+                    <input id="chaosSlider" type="range" min="0" max="100" value="25" />
+                    <div class="helper-text">Controls randomness of simulated option choices and minor writing slips.</div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- Missing API Key Notice (Inline) -->
+              <div id="missingKeyNotice" style="display: none;" class="helper-text error">
+                No Groq API key configured. <a href="#" id="linkToSettingsFromNotice" style="color: var(--accent); text-decoration: underline;">Open Settings to add your key</a>, or use Mock Mode.
+              </div>
+
+              <!-- Action Buttons -->
+              <div style="display: flex; flex-direction: column; gap: 8px;">
+                <div style="display: flex; gap: 8px;">
+                  <button id="startBatchBtn" class="btn btn-primary" type="button" style="flex: 1;">
+                    Start Batch
+                  </button>
+                  <button id="dryRunPreviewBtn" class="btn btn-secondary" type="button">
+                    Dry Run Preview
+                  </button>
+                </div>
+                <div id="batchSummaryLine" class="helper-text tabular">
+                  5 responses · India demographic · Live submit
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Column: Live Run Card (Consistent 24px padding) -->
+          <div class="card" id="liveRunCard">
+            <!-- Idle / Ready State -->
+            <div id="liveEmptyState" class="live-empty-state">
+              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              <div>
+                <h3 style="font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: 4px;">Ready to Launch</h3>
+                <p class="helper-text" style="max-width: 320px;">Configure your Google Form on the left and click <strong>Start Batch</strong> or <strong>Dry Run Preview</strong> to observe responses.</p>
               </div>
             </div>
 
-            <!-- Mock AI Mode Switch -->
-            <div class="flex items-center space-x-3 pt-2 sm:pt-4">
-              <label class="relative inline-flex items-center cursor-pointer">
-                <input type="checkbox" id="mockAiToggle" class="sr-only peer">
-                <div class="w-10 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
-                <div class="ml-2.5">
-                  <span class="text-xs font-semibold text-slate-700 block">Offline Mock Mode</span>
-                  <span class="text-[11px] text-slate-500">Fast simulated answers without calling Groq API</span>
+            <!-- Active / Completed Batch Live View -->
+            <div id="liveActiveWrap" class="live-run-panel" style="display: none;">
+              <!-- Header with Form Title -->
+              <div class="live-run-header-top">
+                <div>
+                  <h3 id="liveRunFormTitle" class="live-run-form-title">Survey Batch</h3>
+                  <div id="liveRunBatchId" class="live-run-subtext">Batch ID: --</div>
                 </div>
-              </label>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <span id="statModeBadge" class="badge badge-http">LIVE</span>
+                </div>
+              </div>
+
+              <!-- Compact Stats Row (4 Cards) -->
+              <div class="stats-cards-row">
+                <div class="stat-box">
+                  <span class="stat-box-label">Progress</span>
+                  <span id="statProgressVal" class="stat-box-val">0 / 0</span>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-box-label">Elapsed</span>
+                  <span id="statElapsedVal" class="stat-box-val">00:00</span>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-box-label">ETA</span>
+                  <span id="statEtaVal" class="stat-box-val">--:--</span>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-box-label">Failures</span>
+                  <span id="statFailuresVal" class="stat-box-val">0</span>
+                </div>
+              </div>
+
+              <!-- Thin Progress Bar -->
+              <div class="live-progress-container">
+                <div class="live-progress-track">
+                  <div id="liveProgressBar" class="live-progress-fill"></div>
+                </div>
+              </div>
+
+              <!-- Controls Bar -->
+              <div class="live-controls-bar">
+                <div class="live-status-indicator">
+                  <span id="liveStatusDot" class="status-dot green"></span>
+                  <span id="liveStatusLabel">Running</span>
+                </div>
+
+                <div class="live-btn-group">
+                  <button id="pauseBatchBtn" class="btn btn-secondary btn-sm" type="button">
+                    <span id="pauseBtnLabel">Pause</span>
+                  </button>
+                  <button id="stopBatchBtn" class="btn btn-danger btn-sm" type="button">
+                    <span>Stop</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Tabs Header -->
+              <div class="tabs-header" role="tablist">
+                <button class="tab-btn active" data-tab="tab-responses" role="tab" type="button">
+                  Responses (<span id="responsesTabCount" class="tabular">0</span>)
+                </button>
+                <button class="tab-btn" data-tab="tab-distribution" role="tab" type="button">
+                  Distribution
+                </button>
+                <button class="tab-btn" data-tab="tab-log" role="tab" type="button">
+                  Console Log
+                </button>
+              </div>
+
+              <!-- Tab 1: Responses Table -->
+              <div id="tab-responses" class="tab-pane active" role="tabpanel">
+                <div class="table-container">
+                  <table class="data-table" id="responsesTable">
+                    <thead id="responsesTableHead">
+                      <!-- Dynamically rendered based on identity fields -->
+                    </thead>
+                    <tbody id="responsesTableBody">
+                      <!-- Dynamically populated -->
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Tab 2: Distribution Charts -->
+              <div id="tab-distribution" class="tab-pane" role="tabpanel">
+                <div id="distributionContainer" style="display: flex; flex-direction: column; gap: 12px;">
+                  <p class="helper-text">Distribution statistics will display as submissions finish.</p>
+                </div>
+              </div>
+
+              <!-- Tab 3: Monospace Terminal Log -->
+              <div id="tab-log" class="tab-pane" role="tabpanel">
+                <div class="terminal-card">
+                  <div class="terminal-toolbar">
+                    <div class="terminal-filters">
+                      <button class="term-btn active" data-filter="all" type="button">All</button>
+                      <button class="term-btn" data-filter="info" type="button">Info</button>
+                      <button class="term-btn" data-filter="success" type="button">Success</button>
+                      <button class="term-btn" data-filter="warn" type="button">Warn</button>
+                      <button class="term-btn" data-filter="error" type="button">Error</button>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 6px;">
+                      <input id="logSearchInput" class="terminal-search" placeholder="Filter logs..." aria-label="Filter logs" />
+                      <button id="copyLogsBtn" class="term-btn" type="button">Copy</button>
+                      <button id="clearLogsBtn" class="term-btn" type="button">Clear</button>
+                    </div>
+                  </div>
+                  <div id="terminalBody" class="terminal-body" aria-live="polite"></div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
+      </main>
 
-        <!-- Action Buttons -->
-        <div class="flex flex-col sm:flex-row items-center gap-3 pt-2">
-          <button
-            type="submit"
-            id="startBtn"
-            class="w-full sm:w-auto px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm rounded-lg shadow-sm shadow-indigo-600/25 flex items-center justify-center gap-2 transition active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
-            <span id="startBtnLabel">Start Batch (5 Submissions)</span>
-          </button>
-
-          <!-- Cancel / Stop Batch Button -->
-          <button
-            type="button"
-            id="stopBatchBtn"
-            onclick="stopActiveBatch()"
-            disabled
-            class="hidden w-full sm:w-auto px-5 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-sm rounded-lg border border-rose-200 transition flex items-center justify-center gap-2"
-          >
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
-            <span>Cancel / Stop Batch</span>
-          </button>
-
-          <button
-            type="button"
-            id="parseOnlyBtn"
-            onclick="startParseOnly()"
-            class="w-full sm:w-auto px-5 py-2.5 bg-white hover:bg-slate-50 text-slate-700 font-medium text-sm rounded-lg border border-slate-300 shadow-2xs transition flex items-center justify-center gap-2"
-          >
-            <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
-            <span>Extract Questions Only</span>
-          </button>
-        </div>
-      </form>
-    </div>
-
-    <!-- Batch Progress & Anti-Bot Safeguards Tracker -->
-    <div class="bg-white border border-slate-200 rounded-xl p-6 shadow-sm space-y-4">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div class="flex items-center gap-2">
-            <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-800">Batch Progress Tracker</h2>
-            <span id="batchStatusBadge" class="text-xs px-2.5 py-0.5 rounded-full font-medium bg-slate-100 text-slate-600 border border-slate-200">
-              Idle
-            </span>
+      <!-- ============================================================ -->
+      <!-- VIEW 2: Batch History -->
+      <!-- ============================================================ -->
+      <main id="view-history" class="view-container">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Batch History</h2>
+            <button id="clearHistoryBtn" class="btn btn-danger btn-sm" type="button">Clear History</button>
           </div>
-          <p class="text-xs text-slate-500 mt-0.5">Isolated browser sessions per iteration, cookie clearing, and 3–6s human delay jitter.</p>
-        </div>
-
-        <div class="flex items-center space-x-4 text-xs font-mono">
-          <div class="text-slate-700">
-            Progress: <strong id="progressCountLabel" class="text-indigo-600 font-bold text-sm">0 / 5</strong>
-          </div>
-          <div class="text-emerald-700 font-medium">
-            ✓ Succeeded: <strong id="progressSuccessLabel">0</strong>
-          </div>
-          <div class="text-rose-600 font-medium">
-            ✗ Failed: <strong id="progressFailedLabel">0</strong>
+          <div class="card-body">
+            <div id="historyListContainer" style="display: flex; flex-direction: column; gap: 12px;"></div>
           </div>
         </div>
-      </div>
+      </main>
 
-      <!-- Real-Time Progress Bar -->
-      <div class="w-full bg-slate-100 rounded-full h-2.5 p-0.5 border border-slate-200">
-        <div id="progressBar" class="bg-indigo-600 h-1.5 rounded-full transition-all duration-300" style="width: 0%"></div>
-      </div>
-
-      <!-- Execution Pipeline Stepper -->
-      <div class="grid grid-cols-2 md:grid-cols-5 gap-3 pt-2">
-        <div id="step-fetching" class="p-3 rounded-lg border border-slate-200 bg-slate-50/70 flex flex-col gap-1 transition-all duration-200">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-mono text-slate-400 font-medium">01</span>
-            <div class="step-indicator w-2 h-2 rounded-full bg-slate-300"></div>
+      <!-- ============================================================ -->
+      <!-- VIEW 3: Settings Page -->
+      <!-- ============================================================ -->
+      <main id="view-settings" class="view-container">
+        <div class="card" style="max-width: 680px;">
+          <div class="card-header">
+            <h2 class="card-title">Settings</h2>
           </div>
-          <span class="text-xs font-semibold text-slate-700">Fetching Form</span>
-          <span class="text-[11px] text-slate-500">Launch clean context</span>
-        </div>
+          <div class="card-body">
+            <!-- Groq API Key Card Section -->
+            <div class="form-section">
+              <label class="section-label" for="settingsApiKey">Groq API Key</label>
+              <div class="input-group">
+                <input id="settingsApiKey" class="input-text" type="password" placeholder="gsk_..." />
+                <button id="toggleApiKeyVisibilityBtn" class="btn btn-secondary btn-sm" type="button">Show</button>
+                <button id="testApiKeyBtn" class="btn btn-secondary btn-sm" type="button">Test key</button>
+              </div>
+              <div id="keyValidationStatus" class="helper-text" style="display: flex; align-items: center; gap: 6px;">
+                <span id="keyStatusDot" class="status-dot" style="display: none;"></span>
+                <span id="keyStatusText">Not tested</span>
+              </div>
+              <div class="helper-text" style="color: var(--text-muted); font-size: 12px;">
+                Your key is stored in this browser and used only to call Groq. Use HTTPS when hosted.
+              </div>
+            </div>
 
-        <div id="step-parsing" class="p-3 rounded-lg border border-slate-200 bg-slate-50/70 flex flex-col gap-1 transition-all duration-200">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-mono text-slate-400 font-medium">02</span>
-            <div class="step-indicator w-2 h-2 rounded-full bg-slate-300"></div>
-          </div>
-          <span class="text-xs font-semibold text-slate-700">Parsing Schema</span>
-          <span class="text-[11px] text-slate-500">Extract questions & choices</span>
-        </div>
+            <!-- Model Selection Display -->
+            <div class="form-section">
+              <label class="section-label" for="settingsDefaultModel">Selected AI Model</label>
+              <select id="settingsDefaultModel" class="select">
+                <option value="openai/gpt-oss-20b">GPT-OSS 20B (Fast & Reliable)</option>
+                <option value="llama-3.1-8b-instant">Llama 3.1 8B Instant (Ultra-Fast)</option>
+                <option value="qwen/qwen3.8-27b">Qwen 2.5 32B / 27B (High Quality)</option>
+                <option value="openai/gpt-oss-120b">GPT-OSS 120B (Deep Reasoning)</option>
+                <option value="llama-3.3-70b-versatile">Llama 3.3 70B Versatile</option>
+              </select>
+              <div class="helper-text">Selected model used for evaluating form questions and persona voices.</div>
+            </div>
 
-        <div id="step-generating" class="p-3 rounded-lg border border-slate-200 bg-slate-50/70 flex flex-col gap-1 transition-all duration-200">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-mono text-slate-400 font-medium">03</span>
-            <div class="step-indicator w-2 h-2 rounded-full bg-slate-300"></div>
-          </div>
-          <span class="text-xs font-semibold text-slate-700">Groq Reasoning</span>
-          <span class="text-[11px] text-slate-500">Assign tech archetype</span>
-        </div>
+            <!-- Default Region Flavor -->
+            <div class="form-section">
+              <label class="section-label" for="settingsDefaultRegion">Default Region</label>
+              <select id="settingsDefaultRegion" class="select">
+                <option value="india">India (Default)</option>
+                <option value="neutral">Neutral / Global</option>
+              </select>
+            </div>
 
-        <div id="step-filling" class="p-3 rounded-lg border border-slate-200 bg-slate-50/70 flex flex-col gap-1 transition-all duration-200">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-mono text-slate-400 font-medium">04</span>
-            <div class="step-indicator w-2 h-2 rounded-full bg-slate-300"></div>
-          </div>
-          <span class="text-xs font-semibold text-slate-700">Typing & Selecting</span>
-          <span class="text-[11px] text-slate-500">Human typing delay</span>
-        </div>
+            <!-- Usage Meter on Settings Page -->
+            <div class="form-section" style="padding: 16px; background: var(--bg-page); border: 1px solid var(--border); border-radius: var(--radius-input);">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <span class="section-label">Usage Quota</span>
+                <span id="settingsUsageText" class="helper-text tabular">0 of 200 responses used</span>
+              </div>
+              <div class="usage-bar-track" style="height: 6px;">
+                <div id="settingsUsageBar" class="usage-bar-fill"></div>
+              </div>
+              <div class="helper-text" style="margin-top: 8px; font-size: 12px;">
+                200 lifetime response quota per client. Dry runs do not count towards quota.
+              </div>
+            </div>
 
-        <div id="step-completed" class="p-3 rounded-lg border border-slate-200 bg-slate-50/70 flex flex-col gap-1 transition-all duration-200 col-span-2 md:col-span-1">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-mono text-slate-400 font-medium">05</span>
-            <div class="step-indicator w-2 h-2 rounded-full bg-slate-300"></div>
-          </div>
-          <span class="text-xs font-semibold text-slate-700">Submission</span>
-          <span class="text-[11px] text-slate-500">Verified confirmation</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- Grid: Console Logs & Submissions Feed -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-
-      <!-- Console Logs Terminal (5 cols on large) -->
-      <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-sm flex flex-col">
-        <div class="flex items-center justify-between pb-2.5 border-b border-slate-800">
-          <div class="flex items-center space-x-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-rose-500/80 inline-block"></span>
-            <span class="w-2.5 h-2.5 rounded-full bg-amber-500/80 inline-block"></span>
-            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500/80 inline-block"></span>
-            <span class="ml-1 text-xs font-mono font-medium text-slate-400">execution.stdout</span>
-          </div>
-          <button
-            type="button"
-            onclick="clearLogs()"
-            class="text-[11px] text-slate-400 hover:text-slate-200 px-2 py-0.5 rounded bg-slate-800 transition font-medium"
-          >
-            Clear
-          </button>
-        </div>
-
-        <!-- Log Area -->
-        <div
-          id="terminalLogs"
-          class="terminal-scroll mt-2.5 font-mono text-xs text-slate-300 space-y-1.5 h-[360px] overflow-y-auto pr-1"
-        >
-          <div class="text-slate-500 italic">Logs will stream here in real-time as submissions process...</div>
-        </div>
-      </div>
-
-      <!-- Live Batch Submissions Feed (7 cols on large) -->
-      <div class="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
-        <div>
-          <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-            <h3 class="text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path></svg>
-              Completed Submissions in Batch
-            </h3>
-            <span id="batchFeedCounter" class="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-mono font-medium">
-              0 recorded
-            </span>
-          </div>
-
-          <!-- Feed container -->
-          <div id="batchSubmissionsFeed" class="light-scroll mt-3 space-y-2.5 h-[320px] overflow-y-auto pr-1">
-            <div id="emptyFeedState" class="py-16 text-center text-slate-400">
-              <svg class="w-8 h-8 mx-auto mb-2 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
-              <p class="text-xs">No submissions recorded in current batch yet.</p>
+            <!-- Settings Actions -->
+            <div style="display: flex; gap: 8px; margin-top: 8px;">
+              <button id="saveSettingsBtn" class="btn btn-primary" type="button">Save Settings</button>
+              <button id="clearAllDataBtn" class="btn btn-danger" type="button">Clear Local Data</button>
             </div>
           </div>
         </div>
-
-        <!-- Latest Screenshot Preview Trigger -->
-        <div id="screenshotContainer" class="hidden mt-3 pt-3 border-t border-slate-100">
-          <div class="flex items-center justify-between text-xs text-slate-500 mb-1.5 font-medium">
-            <span>Latest Confirmation Screenshot:</span>
-            <a id="screenshotLink" href="#" target="_blank" class="text-indigo-600 hover:text-indigo-700">Open full size ↗</a>
-          </div>
-          <img id="submissionScreenshot" src="" alt="Confirmation Screenshot" class="w-full max-h-24 object-cover object-top rounded-lg border border-slate-200" />
-        </div>
-      </div>
-
+      </main>
     </div>
+  </div>
 
-    <!-- Response Review Table & Detailed Inspector -->
-    <div class="bg-white border border-slate-200 rounded-xl p-6 shadow-sm space-y-4">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h3 class="text-base font-semibold text-slate-900">Question & Generated Response Inspector</h3>
-          <p class="text-xs text-slate-500">Inspect the extracted form schema and unique answers generated for any batch submission.</p>
-        </div>
-
-        <!-- Submission Selector Dropdown for Batch -->
-        <div class="flex items-center space-x-2">
-          <label for="submissionSelector" class="text-xs font-medium text-slate-500">View Submission:</label>
-          <select id="submissionSelector" onchange="switchDisplayedSubmission(this.value)" class="bg-white border border-slate-300 text-slate-800 text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-indigo-500 font-mono shadow-2xs">
-            <option value="latest">Latest Completed</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="overflow-x-auto border border-slate-200 rounded-lg">
-        <table class="w-full text-left text-xs text-slate-700">
-          <thead class="bg-slate-50 text-slate-500 font-medium uppercase font-mono border-b border-slate-200 tracking-wider">
-            <tr>
-              <th scope="col" class="py-3 px-4 w-12">#</th>
-              <th scope="col" class="py-3 px-4 w-1/4">Extracted Question</th>
-              <th scope="col" class="py-3 px-4 w-28">Type</th>
-              <th scope="col" class="py-3 px-4">Available Choices</th>
-              <th scope="col" class="py-3 px-4 w-1/3">Generated Human Answer</th>
-              <th scope="col" class="py-3 px-4 w-24">Status</th>
-            </tr>
-          </thead>
-          <tbody id="responseTableBody" class="divide-y divide-slate-100 font-sans">
-            <tr>
-              <td colspan="6" class="text-center py-8 text-slate-400">
-                No questions extracted yet. Start a batch or click "Extract Questions Only".
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-  </main>
-
-  <footer class="border-t border-slate-200 bg-white py-6 text-center text-xs text-slate-500">
-    <p>Bulk FormFiller SaaS Engine powered by Node.js, Express, Playwright Chromium, and Groq.</p>
-  </footer>
-
-  <script src="/app.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

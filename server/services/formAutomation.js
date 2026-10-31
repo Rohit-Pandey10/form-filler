@@ -199,6 +199,16 @@ async function extractFormQuestions(page, onLog = () => {}) {
         type = 'text';
       }
 
+      // Detect entryId if present (for direct HTTP submission)
+      let entryId = null;
+      const entryInput = item.querySelector('[name^="entry."]');
+      if (entryInput) {
+        entryId = entryInput.getAttribute('name');
+      } else {
+        const match = item.innerHTML.match(/entry\.(\d+)/);
+        if (match) entryId = `entry.${match[1]}`;
+      }
+
       const id = `q_${questionIndex++}`;
 
       results.push({
@@ -209,6 +219,7 @@ async function extractFormQuestions(page, onLog = () => {}) {
         type,
         required: isRequired,
         options,
+        entryId,
       });
     }
 
@@ -228,7 +239,7 @@ async function extractFormQuestions(page, onLog = () => {}) {
  * @param {Function} [onLog]
  * @returns {Promise<Array>} Array of fill results per question
  */
-async function fillFormQuestions(page, questions, answers, onLog = () => {}) {
+async function fillFormQuestions(page, questions, answers, onLog = () => {}, isAborted = () => false) {
   const fillResults = [];
 
   let itemLocators = page.locator('div[role="listitem"], .Qr7Oae');
@@ -240,6 +251,9 @@ async function fillFormQuestions(page, questions, answers, onLog = () => {}) {
   }
 
   for (let i = 0; i < questions.length; i++) {
+    if (isAborted && isAborted()) {
+      throw new Error('Batch stopped by user.');
+    }
     const q = questions[i];
     const answerObj = answers.find((a) => a.id === q.id) || answers[i];
     const answerVal = answerObj?.value;
@@ -461,7 +475,62 @@ async function createIsolatedContext(browser) {
 }
 
 /**
- * Executes a single form submission workflow inside an isolated context.
+ * Direct HTTP POST submission for standard Google Forms (Fast Hybrid Path).
+ */
+async function submitFormDirectHttp(formUrl, questions, answers, onLog = () => {}) {
+  let postUrl = formUrl.replace(/\/(viewform|formResponse|edit)(\?.*)?$/, '/formResponse');
+  if (!postUrl.endsWith('/formResponse')) {
+    postUrl = postUrl.replace(/\/+$/, '') + '/formResponse';
+  }
+
+  const params = new URLSearchParams();
+  params.append('pageHistory', '0');
+  params.append('fvv', '1');
+
+  for (const q of questions) {
+    if (!q.entryId) continue;
+    const ans = answers.find((a) => a.id === q.id);
+    if (!ans || ans.value === undefined || ans.value === null || ans.value === '') continue;
+    if (Array.isArray(ans.value)) {
+      ans.value.forEach((v) => params.append(q.entryId, String(v)));
+    } else {
+      params.append(q.entryId, String(ans.value));
+    }
+  }
+
+  onLog('info', `Submitting via direct HTTP POST to ${postUrl}...`);
+  const response = await fetch(postUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'User-Agent':
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    },
+    body: params.toString(),
+    redirect: 'follow',
+  });
+
+  const responseText = await response.text();
+  const isOk =
+    response.ok ||
+    response.status === 200 ||
+    responseText.includes('Your response has been recorded') ||
+    responseText.includes('has been recorded');
+
+  if (isOk) {
+    onLog('info', `Direct HTTP POST submission successful!`);
+    return {
+      success: true,
+      method: 'HTTP',
+      confirmationText: 'Your response has been recorded.',
+    };
+  }
+
+  throw new Error(`Direct HTTP returned status ${response.status}`);
+}
+
+/**
+ * Executes a single form submission workflow inside an isolated context (or simulates if dryRun).
  */
 async function executeSubmission({
   browser,
@@ -473,8 +542,145 @@ async function executeSubmission({
   mockAi = false,
   questionsCache = null,
   alreadyUsed = [],
+  dryRun = false,
+  model = null,
+  advanced = {},
   onLog = () => {},
+  isAborted = () => false,
+  isPaused = () => false,
 }) {
+  const startTime = Date.now();
+  if (isAborted()) throw new Error('Batch stopped by user.');
+  while (isPaused() && !isAborted()) {
+    await sleep(200);
+  }
+  if (isAborted()) throw new Error('Batch stopped by user.');
+
+  const profile = buildRespondentProfile(iterationIndex, total, advanced);
+  const personaLabel = `${profile.name} (${profile.age}yo, ${profile.persona}, ${profile.techArchetypeName}) | mood: ${profile.mood}`;
+
+  // If dry-run: generate answers without browser navigation or form submission
+  if (dryRun) {
+    onLog('info', `[#${iterationIndex + 1}] [Dry Run] Generating persona: ${personaLabel}`, 'generating');
+
+    let questions = questionsCache || [];
+    if (!questions || questions.length === 0) {
+      throw new Error('No form questions available for dry run generation.');
+    }
+
+    let answers;
+    if (mockAi) {
+      answers = generateMockResponses(questions, userContext, iterationIndex, profile);
+    } else {
+      try {
+        answers = await generateFormResponses(questions, userContext, apiKey, {
+          profile,
+          index: iterationIndex,
+          total,
+          alreadyUsed,
+          advanced,
+          model,
+        });
+      } catch (genErr) {
+        onLog('warn', `AI generation warning: ${genErr.message}. Falling back to variance mock.`);
+        answers = generateMockResponses(questions, userContext, iterationIndex, profile);
+      }
+    }
+
+    // Small simulated processing time
+    await sleep(randomDelay(50, 150));
+    const durationMs = Date.now() - startTime;
+
+    onLog('success', `[#${iterationIndex + 1}] [Dry Run] Successfully simulated response for ${profile.name}!`);
+
+    return {
+      success: true,
+      dryRun: true,
+      method: 'Dry Run',
+      iterationIndex,
+      respondentName: profile.name,
+      respondentEmail: profile.email,
+      age: profile.age,
+      city: profile.city,
+      persona: profile.persona,
+      personaSeed: personaLabel,
+      archetype: profile.techArchetype,
+      archetypeName: profile.techArchetypeName,
+      mood: profile.mood,
+      status: 'done',
+      durationMs,
+      timestamp: new Date().toLocaleTimeString(),
+      questions,
+      answers,
+      confirmationText: '[DRY RUN] Generated successfully (browser submission skipped).',
+    };
+  }
+
+  // Check if eligible for high-speed direct HTTP submission
+  const isGoogleForm = formUrl.includes('docs.google.com/forms');
+  const hasEntryIds =
+    questionsCache && questionsCache.length > 0 && questionsCache.some((q) => q.entryId);
+
+  if (isGoogleForm && hasEntryIds) {
+    onLog('info', `[#${iterationIndex + 1}] Testing high-speed HTTP path for ${profile.name}...`, 'submitting');
+    try {
+      let answers;
+      if (mockAi) {
+        answers = generateMockResponses(questionsCache, userContext, iterationIndex, profile);
+      } else {
+        try {
+          answers = await generateFormResponses(questionsCache, userContext, apiKey, {
+            profile,
+            index: iterationIndex,
+            total,
+            alreadyUsed,
+            advanced,
+            model,
+          });
+        } catch (genErr) {
+          onLog('warn', `AI generation warning: ${genErr.message}. Falling back to variance mock.`);
+          answers = generateMockResponses(questionsCache, userContext, iterationIndex, profile);
+        }
+      }
+
+      if (isAborted()) throw new Error('Batch stopped by user.');
+
+      const httpRes = await submitFormDirectHttp(formUrl, questionsCache, answers, onLog);
+      const durationMs = Date.now() - startTime;
+
+      return {
+        success: true,
+        dryRun: false,
+        method: 'HTTP',
+        iterationIndex,
+        respondentName: profile.name,
+        respondentEmail: profile.email,
+        age: profile.age,
+        city: profile.city,
+        persona: profile.persona,
+        personaSeed: personaLabel,
+        archetype: profile.techArchetype,
+        archetypeName: profile.techArchetypeName,
+        mood: profile.mood,
+        status: 'done',
+        durationMs,
+        timestamp: new Date().toLocaleTimeString(),
+        questions: questionsCache,
+        answers,
+        confirmationText: httpRes.confirmationText,
+      };
+    } catch (httpErr) {
+      onLog('warn', `HTTP direct failed (${httpErr.message}). Falling back to browser automation...`);
+    }
+  }
+
+  // Live submit with Playwright Browser
+  if (!browser) {
+    throw new Error('Live submission requires an active browser instance.');
+  }
+
+  if (isAborted()) throw new Error('Batch stopped by user.');
+
   const context = await createIsolatedContext(browser);
   let page;
 
@@ -493,32 +699,57 @@ async function executeSubmission({
       throw new Error('No interactive questions found on form page.');
     }
 
-    const profile = buildRespondentProfile(iterationIndex, total);
-    const personaLabel = `${profile.persona} (${profile.personaDescription}) | mood: ${profile.mood}`;
+    if (isAborted()) throw new Error('Batch stopped by user.');
+
     onLog('info', `[#${iterationIndex + 1}] Persona: ${personaLabel}`, 'generating');
 
     let answers;
     if (mockAi) {
-      answers = generateMockResponses(questions, userContext, iterationIndex);
+      answers = generateMockResponses(questions, userContext, iterationIndex, profile);
     } else {
-      answers = await generateFormResponses(questions, userContext, apiKey, {
-        profile,
-        index: iterationIndex,
-        total,
-        alreadyUsed,
-      });
+      try {
+        answers = await generateFormResponses(questions, userContext, apiKey, {
+          profile,
+          index: iterationIndex,
+          total,
+          alreadyUsed,
+          advanced,
+          model,
+        });
+      } catch (genErr) {
+        onLog('warn', `AI generation warning: ${genErr.message}. Falling back to variance mock.`);
+        answers = generateMockResponses(questions, userContext, iterationIndex, profile);
+      }
     }
 
+    if (isAborted()) throw new Error('Batch stopped by user.');
+
     onLog('info', `[#${iterationIndex + 1}] Generated ${answers.length} answers. Filling inputs...`, 'filling');
-    const fillDetails = await fillFormQuestions(page, questions, answers, onLog);
+    const fillDetails = await fillFormQuestions(page, questions, answers, onLog, isAborted);
+
+    if (isAborted()) throw new Error('Batch stopped by user.');
 
     onLog('info', `[#${iterationIndex + 1}] Submitting response...`, 'submitting');
     const submitResult = await submitForm(page, onLog);
+    const durationMs = Date.now() - startTime;
 
     return {
       success: submitResult.success,
+      dryRun: false,
+      method: 'Browser',
       iterationIndex,
+      respondentName: profile.name,
+      respondentEmail: profile.email,
+      age: profile.age,
+      city: profile.city,
+      persona: profile.persona,
       personaSeed: personaLabel,
+      archetype: profile.techArchetype,
+      archetypeName: profile.techArchetypeName,
+      mood: profile.mood,
+      status: submitResult.success ? 'done' : 'failed',
+      durationMs,
+      timestamp: new Date().toLocaleTimeString(),
       questions,
       answers,
       fillDetails,
@@ -592,40 +823,65 @@ async function runBatchFormAutomation({
   mockAi = false,
   minDelayMs = 3000,
   maxDelayMs = 7000,
+  dryRun = false,
+  model = null,
+  advanced = {},
+  cachedQuestions = null,
   onProgress = () => {},
   onLog = () => {},
   isAborted = () => false,
+  isPaused = () => false,
 }) {
   const total = Math.min(Math.max(parseInt(count, 10) || 1, 1), 50);
-  onLog('info', `[Batch ${batchId}] Initializing batch of ${total} submissions...`, 'fetching');
+  const modeTag = dryRun ? '[DRY RUN] ' : '';
+  onLog('info', `[Batch ${batchId}] ${modeTag}Initializing batch of ${total} submissions...`, 'fetching');
 
-  const browser = await chromium.launch({
-    headless: true,
-    args: [
-      '--disable-blink-features=AutomationControlled',
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-dev-shm-usage',
-    ],
-  });
-
+  let browser = null;
   const results = [];
   let completed = 0;
   let failed = 0;
-  let questionsCache = null;
+  let questionsCache = Array.isArray(cachedQuestions) && cachedQuestions.length > 0 ? cachedQuestions : null;
 
   try {
-    // Warm-up parse on iteration 0 to cache questions structure
-    onLog('info', `[Batch ${batchId}] Performing initial question extraction...`, 'parsing');
-    const warmupContext = await createIsolatedContext(browser);
-    try {
-      const warmupPage = await warmupContext.newPage();
-      await warmupPage.goto(formUrl, { waitUntil: 'networkidle', timeout: 30000 });
-      questionsCache = await extractFormQuestions(warmupPage, onLog);
-      onLog('info', `[Batch ${batchId}] Cached ${questionsCache.length} form questions.`);
-      await warmupPage.close().catch(() => {});
-    } finally {
-      await warmupContext.close().catch(() => {});
+    // If questions are not cached, launch browser once to extract them
+    if (!questionsCache || questionsCache.length === 0) {
+      onLog('info', `[Batch ${batchId}] Performing initial question extraction...`, 'parsing');
+      browser = await chromium.launch({
+        headless: true,
+        args: [
+          '--disable-blink-features=AutomationControlled',
+          '--no-sandbox',
+          '--disable-setuid-sandbox',
+          '--disable-dev-shm-usage',
+        ],
+      });
+
+      const warmupContext = await createIsolatedContext(browser);
+      try {
+        const warmupPage = await warmupContext.newPage();
+        await warmupPage.goto(formUrl, { waitUntil: 'networkidle', timeout: 30000 });
+        questionsCache = await extractFormQuestions(warmupPage, onLog);
+        onLog('info', `[Batch ${batchId}] Cached ${questionsCache.length} form questions.`);
+        await warmupPage.close().catch(() => {});
+      } finally {
+        await warmupContext.close().catch(() => {});
+      }
+
+      // If dry run mode, we don't need browser anymore
+      if (dryRun) {
+        await browser.close().catch(() => {});
+        browser = null;
+      }
+    } else if (!dryRun && !browser) {
+      browser = await chromium.launch({
+        headless: true,
+        args: [
+          '--disable-blink-features=AutomationControlled',
+          '--no-sandbox',
+          '--disable-setuid-sandbox',
+          '--disable-dev-shm-usage',
+        ],
+      });
     }
 
     const alreadyUsed = [];
@@ -636,7 +892,22 @@ async function runBatchFormAutomation({
         break;
       }
 
-      onLog('info', `>>> [Batch ${batchId}] Starting submission ${i + 1} of ${total} <<<`);
+      // Handle pause state
+      let wasPausedLogged = false;
+      while (isPaused() && !isAborted()) {
+        if (!wasPausedLogged) {
+          onLog('warn', `[Batch ${batchId}] Batch paused.`);
+          wasPausedLogged = true;
+        }
+        await sleep(300);
+      }
+      if (wasPausedLogged && !isAborted()) {
+        onLog('info', `[Batch ${batchId}] Batch resumed.`);
+      }
+
+      if (isAborted()) break;
+
+      onLog('info', `>>> [Batch ${batchId}] ${modeTag}Starting submission ${i + 1} of ${total} <<<`);
 
       try {
         const submissionResult = await executeSubmission({
@@ -649,7 +920,12 @@ async function runBatchFormAutomation({
           mockAi,
           questionsCache,
           alreadyUsed,
+          dryRun,
+          model,
+          advanced,
           onLog,
+          isAborted,
+          isPaused,
         });
 
         results.push(submissionResult);
@@ -657,7 +933,7 @@ async function runBatchFormAutomation({
           completed++;
           const used = extractUsedSnippets(submissionResult.answers, questionsCache || []);
           alreadyUsed.push(...used);
-          onLog('success', `[#${i + 1}/${total}] Successfully recorded response!`);
+          onLog('success', `[#${i + 1}/${total}] ${modeTag}Successfully recorded response!`);
         } else {
           failed++;
           onLog('warn', `[#${i + 1}/${total}] Finished with warning: ${submissionResult.error}`);
@@ -670,42 +946,52 @@ async function runBatchFormAutomation({
           completed,
           failed,
           currentResult: submissionResult,
-          status: 'running',
+          status: isPaused() ? 'paused' : 'running',
         });
       } catch (err) {
         failed++;
         onLog('error', `[#${i + 1}/${total}] Execution error: ${err.message}`);
-        results.push({
+        const failItem = {
           iterationIndex: i,
           success: false,
           error: err.message,
-        });
+          respondentName: 'Respondent #' + (i + 1),
+          status: 'failed',
+          timestamp: new Date().toLocaleTimeString(),
+        };
+        results.push(failItem);
         onProgress({
           batchId,
           iteration: i + 1,
           total,
           completed,
           failed,
-          status: 'running',
+          currentResult: failItem,
+          status: isPaused() ? 'paused' : 'running',
         });
       }
 
       // Anti-bot jitter delay between submissions (unless it's the last submission or aborted)
       if (i < total - 1 && !isAborted()) {
-        const pauseMs = randomDelay(minDelayMs, maxDelayMs);
+        const delayMin = dryRun ? Math.min(minDelayMs, 100) : minDelayMs;
+        const delayMax = dryRun ? Math.min(maxDelayMs, 250) : maxDelayMs;
+        const pauseMs = randomDelay(delayMin, delayMax);
         onLog('info', `Anti-bot cooldown: pausing ${(pauseMs / 1000).toFixed(1)}s before next submission...`);
 
-        // Chunk sleep to react promptly if aborted
+        // Chunk sleep to react promptly if aborted or paused
         const startPause = Date.now();
         while (Date.now() - startPause < pauseMs) {
           if (isAborted()) break;
+          while (isPaused() && !isAborted()) {
+            await sleep(300);
+          }
           await sleep(250);
         }
       }
     }
 
     const finalStatus = isAborted() ? 'stopped' : 'completed';
-    onLog('info', `[Batch ${batchId}] Finished with status: ${finalStatus.toUpperCase()} (${completed} succeeded, ${failed} failed).`, 'completed');
+    onLog('info', `[Batch ${batchId}] ${modeTag}Finished with status: ${finalStatus.toUpperCase()} (${completed} succeeded, ${failed} failed).`, 'completed');
 
     const summary = {
       batchId,

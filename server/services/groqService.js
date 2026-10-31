@@ -2,13 +2,48 @@ const { Groq } = require('groq-sdk');
 
 /* ------------------------------------------------------------------ *
  * MODELS
- * 8b-instant for bulk (high rate limits), 70b as quality fallback.
  * ------------------------------------------------------------------ */
 const PRIMARY_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
 const FALLBACK_MODEL = process.env.GROQ_FALLBACK_MODEL || 'openai/gpt-oss-120b';
 
+const CANDIDATE_MODELS = [
+  'qwen/qwen3.8-27b',
+  'openai/gpt-oss-20b',
+  'openai/gpt-oss-120b',
+  'llama-3.1-8b-instant',
+  'llama-3.3-70b-versatile',
+].filter(Boolean);
+
 /* ------------------------------------------------------------------ *
- * PERSONAS  (Voice, casing, length)
+ * NAMES & DEMOGRAPHICS
+ * ------------------------------------------------------------------ */
+const INDIAN_FIRST_NAMES = [
+  'Aarav', 'Priya', 'Rohan', 'Ananya', 'Aditya', 'Sneha', 'Vikram', 'Pooja',
+  'Rahul', 'Neha', 'Siddharth', 'Kavita', 'Manish', 'Ritu', 'Arjun', 'Isha',
+  'Kunal', 'Divya', 'Varun', 'Shreya', 'Amit', 'Meera', 'Gaurav', 'Tanvi',
+  'Nikhil', 'Deepika', 'Akash', 'Simran', 'Harsh', 'Anjali'
+];
+
+const INDIAN_LAST_NAMES = [
+  'Sharma', 'Nair', 'Verma', 'Patel', 'Iyer', 'Kulkarni', 'Singh', 'Gupta',
+  'Mehta', 'Joshi', 'Rao', 'Das', 'Reddy', 'Choudhury', 'Kapoor', 'Bhat',
+  'Mishra', 'Pandey', 'Saxena', 'Deshmukh', 'Bose', 'Menon', 'Pillai', 'Tripathi'
+];
+
+const NEUTRAL_FIRST_NAMES = [
+  'Alex', 'Jordan', 'Taylor', 'Morgan', 'Sam', 'Casey', 'Riley', 'Chris',
+  'Jamie', 'Robin', 'Avery', 'Cameron', 'Logan', 'Quinn', 'Harper', 'Rowan',
+  'Skyler', 'Finley', 'Hayden', 'Dakota', 'Jesse', 'Kendall', 'Reese', 'Peyton'
+];
+
+const NEUTRAL_LAST_NAMES = [
+  'Chen', 'Smith', 'Taylor', 'Brown', 'Davis', 'Wilson', 'Miller', 'Evans',
+  'Garcia', 'White', 'Johnson', 'Martin', 'Clark', 'Walker', 'Hall', 'Allen',
+  'Young', 'King', 'Wright', 'Scott', 'Torres', 'Nguyen', 'Hill', 'Flores'
+];
+
+/* ------------------------------------------------------------------ *
+ * PERSONAS (Voice, casing, length)
  * ------------------------------------------------------------------ */
 const PERSONAS = [
   { id: 'casual_student', desc: 'College student who types fast on their phone. Mostly lowercase, light slang, drops trailing periods.', words: [2, 10], sentences: [1, 2], caps: 'lower', endPunct: 0.2 },
@@ -88,6 +123,20 @@ const TECH_ARCHETYPES = [
       '2': 0.30,
     },
   },
+  {
+    id: 'wildcard',
+    name: 'Wildcard / Unpredictable',
+    weight: 1,
+    desc: 'You are an eccentric, contrarian respondent who does not follow mainstream patterns. You might choose extreme or unexpected choices, or be skeptical about automated systems.',
+    radioBiases: {
+      'maybe': 0.50,
+      'no': 0.45,
+      'not sure': 0.40,
+      'unlikely': 0.40,
+      '1': 0.35,
+      '5': 0.35,
+    },
+  },
 ];
 
 const MOODS = [
@@ -138,60 +187,168 @@ Also never use: em dashes or en dashes (use a comma or a plain hyphen), semicolo
 
 === 5. FIELD-TYPE RULES ===
 text (short): within the persona's word range. A phrase or fragment is fine, a full sentence is optional. No trailing filler.
-textarea (paragraph): within the persona's sentence range. Casual, concrete, one or two real details. Not an essay, no intro, no outro.
-radio / dropdown: "value" MUST be copied character-for-character from one of the provided options. Pick the option matching your techProfile. Spread choices the way real people do.
-checkbox: "value" is an ARRAY of exact option strings. Pick 1 to 3 options (rarely 4+), not "all of the above" unless it exists and fits. Order does not matter.
-scale / linear: "value" is an integer from the allowed range matching your techProfile confidence. Do not always pick the maximum.
-date / time: use a plausible value in the format hinted by the field. If no hint, use YYYY-MM-DD or HH:MM (24h).
-number: digits only, realistic for the question.
-"Other" options: only choose "Other" if nothing else fits.
+textarea (paragraph): within the persona's sentence range. Grounded, personal, 2-3 sentences max.
+radio / dropdown: return EXACTLY one string matching one of the options listed in the question.
+checkbox: return a JSON array containing 1 to 3 strings, each matching an available option.
+scale: return a single number within the scale range.
 
-=== 6. IDENTITY FIELDS (name, email, phone, age, etc.) ===
-- Invent a believable, internally consistent identity for THIS respondent.
-- Names: realistic, properly capitalized, different from "alreadyUsed".
-- Emails: build from the name in a messy human way (firstname.lastname, firstnameYY@gmail.com).
-
-=== 7. CONSISTENCY ===
-All answers in one response must come from the same person with the same profile and mood.
-
-=== 8. OUTPUT FORMAT ===
-Return ONLY a valid JSON object, nothing before or after, no code fences, no commentary:
+=== 6. OUTPUT FORMAT ===
+Return ONLY a valid JSON object with the shape:
 {
   "answers": [
-    { "id": "<exact question id>", "type": "text|textarea|radio|checkbox|dropdown|scale|date|time|number", "value": "<string | integer | array of strings for checkbox>" }
+    { "id": "q_0", "type": "radio", "value": "Sometimes" },
+    { "id": "q_1", "type": "text", "value": "pretty easy to use" }
   ]
 }
-Include exactly one entry per question, using the exact "id" given. Do not add extra keys.`;
+No markdown fences, no preamble, no postscript.`;
 
 /* ------------------------------------------------------------------ *
- * HELPERS
+ * UTILITY HELPERS
  * ------------------------------------------------------------------ */
 const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function weightedPick(items) {
-  const total = items.reduce((s, i) => s + (i.weight || 1), 0);
-  let r = Math.random() * total;
+  const total = items.reduce((sum, item) => sum + (item.weight || 1), 0);
+  let threshold = Math.random() * total;
   for (const item of items) {
-    if ((r -= (item.weight || 1)) <= 0) return item;
+    threshold -= item.weight || 1;
+    if (threshold <= 0) return item;
   }
   return items[0];
 }
 
 const IDENTITY_RE = /\b(name|e-?mail|phone|mobile|contact|roll|enrol+ment|student id|reg(istration)?|prn|age|city|address)\b/i;
-const isIdentityField = (q) => IDENTITY_RE.test(q.title || '');
+
+const IDENTITY_FIELD_PATTERNS = {
+  name: /\b(full\s*name|your\s*name|first\s*name|last\s*name|\bname\b)\b/i,
+  email: /\b(e-?mail|email\s*address)\b/i,
+  phone: /\b(phone|mobile|contact\s*no|contact\s*number|cell)\b/i,
+  age: /\b(age|how\s*old)\b/i,
+  city: /\b(city|town|current\s*city|location|place\s*of\s*living)\b/i,
+};
+
+const EMAIL_DOMAINS_WEIGHTED = [
+  { domain: 'gmail.com', weight: 76 },
+  { domain: 'yahoo.com', weight: 11 },
+  { domain: 'outlook.com', weight: 7 },
+  { domain: 'rediffmail.com', weight: 4 },
+  { domain: 'icloud.com', weight: 2 },
+];
+
+const INDIAN_CITIES = ['Bangalore', 'Mumbai', 'Delhi', 'Hyderabad', 'Pune', 'Chennai', 'Kolkata', 'Ahmedabad', 'Jaipur', 'Noida'];
+const GLOBAL_CITIES = ['San Francisco', 'New York', 'London', 'Toronto', 'Berlin', 'Austin', 'Seattle', 'Singapore', 'Sydney'];
 
 /**
- * Build a fresh respondent profile with both voice and technical literacy.
+ * Single source of identity generation for simulated respondents.
+ * Domain mix: gmail ~76%, yahoo, outlook, rediffmail, icloud.
  */
-function buildRespondentProfile(index = 0, total = 1) {
+function makeIdentity(options = {}) {
+  const region = (options.regionFlavor || 'india').toLowerCase();
+  const first = region === 'neutral' ? pick(NEUTRAL_FIRST_NAMES) : pick(INDIAN_FIRST_NAMES);
+  const last = region === 'neutral' ? pick(NEUTRAL_LAST_NAMES) : pick(INDIAN_LAST_NAMES);
+  const fullName = `${first} ${last}`;
+
+  const domainObj = weightedPick(EMAIL_DOMAINS_WEIGHTED);
+  const domain = domainObj ? domainObj.domain : 'gmail.com';
+  const num = rand(11, 99);
+  const separator = pick(['.', '_', '']);
+  const email = `${first.toLowerCase()}${separator}${last.toLowerCase()}${num}@${domain}`;
+
+  const ageRange = Array.isArray(options.ageRange) && options.ageRange.length === 2
+    ? options.ageRange
+    : [18, 45];
+  const age = rand(Math.min(ageRange[0], ageRange[1]), Math.max(ageRange[0], ageRange[1]));
+
+  const city = region === 'neutral' ? pick(GLOBAL_CITIES) : pick(INDIAN_CITIES);
+  const phone = region === 'neutral'
+    ? `+1${rand(200, 999)}${rand(1000000, 9999999)}`
+    : `+91 ${rand(6, 9)}${rand(100000000, 999999999)}`;
+
+  return {
+    name: fullName,
+    fullName,
+    first,
+    last,
+    email,
+    age,
+    city,
+    phone,
+    region,
+  };
+}
+
+function detectIdentityFields(questions) {
+  const detected = {
+    name: false,
+    email: false,
+    phone: false,
+    age: false,
+    city: false,
+  };
+  for (const q of questions || []) {
+    const title = (q.title || '').trim();
+    if (IDENTITY_FIELD_PATTERNS.name.test(title)) detected.name = true;
+    if (IDENTITY_FIELD_PATTERNS.email.test(title)) detected.email = true;
+    if (IDENTITY_FIELD_PATTERNS.phone.test(title)) detected.phone = true;
+    if (IDENTITY_FIELD_PATTERNS.age.test(title)) detected.age = true;
+    if (IDENTITY_FIELD_PATTERNS.city.test(title)) detected.city = true;
+  }
+  return detected;
+}
+
+function identityValueFor(qOrTitle, profile = {}) {
+  const title = typeof qOrTitle === 'string' ? qOrTitle : (qOrTitle?.title || '');
+  if (IDENTITY_FIELD_PATTERNS.name.test(title)) return profile.name || '';
+  if (IDENTITY_FIELD_PATTERNS.email.test(title)) return profile.email || '';
+  if (IDENTITY_FIELD_PATTERNS.phone.test(title)) return profile.phone || '';
+  if (IDENTITY_FIELD_PATTERNS.age.test(title)) return profile.age ? String(profile.age) : '25';
+  if (IDENTITY_FIELD_PATTERNS.city.test(title)) return profile.city || '';
+  return null;
+}
+
+const isIdentityField = (q) => identityValueFor(q, {}) !== null || IDENTITY_RE.test(q.title || '');
+
+/**
+ * Build a fresh respondent profile with both voice, demographics, and technical literacy.
+ *
+ * @param {number} index
+ * @param {number} total
+ * @param {Object} [options]
+ */
+function buildRespondentProfile(index = 0, total = 1, options = {}) {
   const persona = pick(PERSONAS);
   const mood = weightedPick(MOODS);
-  const tech = weightedPick(TECH_ARCHETYPES);
+
+  // Custom archetype weights if provided
+  let techArchetypesWithWeights = TECH_ARCHETYPES.map((t) => ({ ...t }));
+  if (options.archetypeWeights && typeof options.archetypeWeights === 'object') {
+    const w = options.archetypeWeights;
+    techArchetypesWithWeights.forEach((t) => {
+      if (t.id === 'unaware_oblivious' && w.unaware !== undefined) t.weight = Math.max(0.1, Number(w.unaware));
+      if (t.id === 'casual_busy' && w.casual !== undefined) t.weight = Math.max(0.1, Number(w.casual));
+      if (t.id === 'hyper_vigilant' && w.savvy !== undefined) t.weight = Math.max(0.1, Number(w.savvy));
+      if (t.id === 'past_victim' && w.past_victim !== undefined) t.weight = Math.max(0.1, Number(w.past_victim));
+      if (t.id === 'wildcard' && w.wildcard !== undefined) t.weight = Math.max(0.1, Number(w.wildcard));
+    });
+  }
+
+  const tech = weightedPick(techArchetypesWithWeights);
+  const identity = makeIdentity(options);
+
+  const chaos = typeof options.chaos === 'number' ? Math.max(0, Math.min(100, options.chaos)) : 25;
+  const hinglishLevel = options.hinglishLevel || 'off';
 
   return {
     batchPosition: `${index + 1} of ${total}`,
+    name: identity.name,
+    email: identity.email,
+    age: identity.age,
+    city: identity.city,
+    phone: identity.phone,
+    region: identity.region,
+    hinglishLevel,
+    chaos,
     persona: persona.id,
     personaDescription: persona.desc,
     techArchetype: tech.id,
@@ -208,9 +365,9 @@ function buildRespondentProfile(index = 0, total = 1) {
   };
 }
 
-function getRandomPersonaSeed(index = 0, baseContext = '') {
-  const profile = buildRespondentProfile(index, 50);
-  let text = `Profile: ${profile.persona} (${profile.techArchetypeName}) | Mood: ${profile.mood}`;
+function getRandomPersonaSeed(index = 0, baseContext = '', options = {}) {
+  const profile = buildRespondentProfile(index, 50, options);
+  let text = `Profile: ${profile.name} (${profile.age}yo, ${profile.persona}, ${profile.techArchetypeName}) | Mood: ${profile.mood}`;
   if (baseContext && baseContext.trim()) {
     text += ` | Context: ${baseContext.trim()}`;
   }
@@ -220,18 +377,16 @@ function getRandomPersonaSeed(index = 0, baseContext = '') {
 /* ------------------------------------------------------------------ *
  * GROQ CALL with candidate model fallback
  * ------------------------------------------------------------------ */
-const CANDIDATE_MODELS = [
-  process.env.GROQ_MODEL,
-  'openai/gpt-oss-20b',
-  'llama-3.1-8b-instant',
-  'qwen/qwen3.8-27b',
-  'openai/gpt-oss-120b',
-  'llama-3.3-70b-versatile',
-].filter(Boolean);
+async function callGroq(groq, messages, temperature, retries = 5, preferredModel = null) {
+  let modelCandidates = [...CANDIDATE_MODELS];
+  if (preferredModel && !modelCandidates.includes(preferredModel)) {
+    modelCandidates.unshift(preferredModel);
+  } else if (preferredModel) {
+    modelCandidates = [preferredModel, ...modelCandidates.filter((m) => m !== preferredModel)];
+  }
 
-async function callGroq(groq, messages, temperature, retries = 5) {
   let modelIndex = 0;
-  let model = CANDIDATE_MODELS[modelIndex];
+  let model = modelCandidates[modelIndex];
   let lastErr;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -248,63 +403,64 @@ async function callGroq(groq, messages, temperature, retries = 5) {
       lastErr = err;
       const status = err?.status || err?.response?.status;
       const isNotFound = status === 404 || err?.message?.includes('model_not_found');
+      const isRateLimit = status === 429 || err?.message?.includes('rate_limit');
 
-      if (isNotFound && modelIndex < CANDIDATE_MODELS.length - 1) {
+      if (isNotFound && modelIndex < modelCandidates.length - 1) {
         modelIndex++;
-        model = CANDIDATE_MODELS[modelIndex];
-        console.warn(`[Groq Model Fallback] Model not found; switching to ${model}...`);
+        model = modelCandidates[modelIndex];
         continue;
       }
 
-      const retryable = status === 429 || status === 408 || (status >= 500 && status < 600) || !status;
-      if (!retryable || attempt === retries) break;
-
-      if (attempt >= 1 && modelIndex < CANDIDATE_MODELS.length - 1) {
+      // If rate limited or daily token limit, switch to next candidate model immediately
+      if (isRateLimit && modelIndex < modelCandidates.length - 1) {
         modelIndex++;
-        model = CANDIDATE_MODELS[modelIndex];
+        model = modelCandidates[modelIndex];
+        continue;
       }
 
-      const retryAfter = Number(err?.headers?.['retry-after']);
-      const backoff = Number.isFinite(retryAfter) && retryAfter > 0
-        ? retryAfter * 1000
-        : Math.min(1000 * 2 ** attempt, 20000);
-      await sleep(backoff + rand(0, 600));
+      if (isRateLimit && attempt < retries) {
+        const backoffMs = Math.min(1000 * Math.pow(2, attempt) + Math.random() * 500, 5000);
+        await new Promise((r) => setTimeout(r, backoffMs));
+        continue;
+      }
+
+      if (modelIndex < modelCandidates.length - 1) {
+        modelIndex++;
+        model = modelCandidates[modelIndex];
+        continue;
+      }
+
+      throw err;
     }
   }
   throw lastErr;
 }
 
 /* ------------------------------------------------------------------ *
- * MAIN GENERATOR
+ * PRIMARY EXPORT: generateFormResponses
  * ------------------------------------------------------------------ */
-async function generateFormResponses(questionsOrOpts, userContext = '', apiKey = null, opts = {}) {
-  let questions;
-  let activeContext = userContext;
-  let activeApiKey = apiKey;
-  let options = opts;
-
-  if (Array.isArray(questionsOrOpts)) {
-    questions = questionsOrOpts;
-  } else if (questionsOrOpts && typeof questionsOrOpts === 'object') {
-    questions = questionsOrOpts.questions;
-    activeContext = questionsOrOpts.userContext || userContext || '';
-    activeApiKey = questionsOrOpts.apiKey || apiKey || null;
-    options = { ...questionsOrOpts, ...opts };
-  } else {
-    throw new Error('generateFormResponses requires an array of questions or options object.');
-  }
-
-  const activeKey = activeApiKey || process.env.GROQ_API_KEY;
+async function generateFormResponses(questions, userContext = '', apiKey = null, options = {}) {
+  const activeKey = apiKey || process.env.GROQ_API_KEY;
   if (!activeKey) {
-    throw new Error('GROQ_API_KEY is not configured. Add it to your .env file or pass it from the dashboard.');
+    throw new Error('No Groq API Key found. Provide an API key or configure GROQ_API_KEY.');
   }
 
   const groq = new Groq({ apiKey: activeKey });
-  const profile = options.profile || buildRespondentProfile(options.index || 0, options.total || 1);
+  const profile = options.profile || buildRespondentProfile(options.index || 0, options.total || 1, options.advanced || {});
   const alreadyUsed = (options.alreadyUsed || []).slice(-12);
+
+  let extraInstructions = '';
+  if (profile.hinglishLevel === 'low') {
+    extraInstructions += '\n- Mild natural Indian English/Hinglish touches (e.g. "yaar", "theek tha", "sahi hai") are acceptable if it feels conversational.';
+  } else if (profile.hinglishLevel === 'mixed') {
+    extraInstructions += '\n- Frequent natural Indian English/Hinglish phrasing (e.g. "it was totally sahi", "pakka worth it", "koi problem nahi thi") allowed for short & paragraph responses.';
+  }
 
   const payload = {
     yourProfile: {
+      name: profile.name,
+      email: profile.email,
+      age: profile.age,
       persona: profile.persona,
       howYouWrite: profile.personaDescription,
       technicalLiteracy: profile.techArchetypeName,
@@ -314,7 +470,7 @@ async function generateFormResponses(questionsOrOpts, userContext = '', apiKey =
       shortTextLength: profile.shortTextWords,
       paragraphLength: profile.paragraphSentences,
     },
-    userContext: activeContext?.trim() || 'No special instructions. Answer honestly from your assigned persona and technical literacy perspective.',
+    userContext: userContext?.trim() || 'No special instructions. Answer honestly from your assigned persona and technical literacy perspective.',
     alreadyUsed,
     questions: questions.map((q) => ({
       id: q.id,
@@ -328,18 +484,20 @@ async function generateFormResponses(questionsOrOpts, userContext = '', apiKey =
   };
 
   const messages = [
-    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'system', content: SYSTEM_PROMPT + extraInstructions },
     {
       role: 'user',
       content:
-        `Fill this form as the person described in "yourProfile". Stay in character strictly according to your assigned technical literacy (${profile.techArchetypeName}).\n\n` +
+        `Fill this form as ${profile.name} (${profile.age}yo) with assigned technical literacy (${profile.techArchetypeName}).\n\n` +
         `${JSON.stringify(payload, null, 2)}\n\n` +
         `Reminder: reflect realistic statistical variance, do NOT pick "Yes" or "Always" for everything, pick exact option strings, no banned phrases, JSON only.`,
     },
   ];
 
-  const temperature = 0.85 + Math.random() * 0.12; // 0.85 - 0.97
-  const response = await callGroq(groq, messages, temperature);
+  const chaosFactor = (profile.chaos || 25) / 100;
+  const temperature = Math.min(1.2, 0.75 + chaosFactor * 0.35 + Math.random() * 0.08);
+
+  const response = await callGroq(groq, messages, temperature, 5, options.model);
 
   const content = response.choices?.[0]?.message?.content;
   if (!content) throw new Error('Groq returned an empty response.');
@@ -358,7 +516,7 @@ async function generateFormResponses(questionsOrOpts, userContext = '', apiKey =
 }
 
 /* ------------------------------------------------------------------ *
- * POST-PROCESSING  (Safety net + Statistical Variance enforcement)
+ * POST-PROCESSING (Statistical Variance enforcement)
  * ------------------------------------------------------------------ */
 function normalize(s) {
   return String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -383,6 +541,8 @@ function selectOptionWithVariance(generatedValue, options, profile) {
   if (!options || !options.length) return generatedValue;
 
   const matched = matchOption(generatedValue, options);
+  const chaos = profile?.chaos !== undefined ? profile.chaos : 25;
+  const jitterChance = 0.12 + (chaos / 100) * 0.30; // 12% to 42%
 
   // Check if profile has explicit archetype biases for the available options
   if (profile?.radioBiases) {
@@ -403,8 +563,8 @@ function selectOptionWithVariance(generatedValue, options, profile) {
     }
   }
 
-  // 25% random alternative valid option jitter to prevent single-choice monopoly
-  if (options.length > 1 && Math.random() < 0.25) {
+  // Random alternative valid option jitter to prevent single-choice monopoly
+  if (options.length > 1 && Math.random() < jitterChance) {
     const alternatives = options.filter((o) => o !== matched);
     if (alternatives.length > 0) {
       return pick(alternatives);
@@ -483,7 +643,7 @@ function postProcessAnswers(answers, questions, profile) {
         break;
     }
 
-    return { id: q.id, type: q.type, value };
+    return { id: q.id, type: q.type, value, title: q.title };
   });
 }
 
@@ -500,9 +660,11 @@ function extractUsedSnippets(answers, questions) {
 }
 
 /* ------------------------------------------------------------------ *
- * OFFLINE MOCK (Statistical variance applied across iterations)
+ * OFFLINE MOCK
  * ------------------------------------------------------------------ */
-function generateMockResponses(questions, userContext = '', iterationIndex = 0) {
+function generateMockResponses(questions, userContext = '', iterationIndex = 0, customProfile = null) {
+  const profile = customProfile || buildRespondentProfile(iterationIndex, 50);
+
   const texts = [
     'pretty useful tbh',
     'works fine for me',
@@ -519,15 +681,6 @@ function generateMockResponses(questions, userContext = '', iterationIndex = 0) 
     "It does what I need. A few small things annoyed me but nothing major.",
     "Pretty reliable once configured properly. Documentation could have more concrete examples though.",
   ];
-  const names = [
-    'Priya Nair', 'Mark Delgado', 'Aisha Khan', 'Tom Becker',
-    'Sana Iyer', 'Luis Romero', 'Elena Rostova', 'Lucas Wright'
-  ];
-
-  const tech = TECH_ARCHETYPES[iterationIndex % TECH_ARCHETYPES.length];
-  const name = names[iterationIndex % names.length];
-  const first = name.split(' ')[0].toLowerCase();
-  const email = `${first}${iterationIndex > 0 ? iterationIndex + 14 : 22}@gmail.com`;
 
   return questions.map((q) => {
     let value;
@@ -537,7 +690,7 @@ function generateMockResponses(questions, userContext = '', iterationIndex = 0) 
         value = selectOptionWithVariance(
           q.options?.length ? q.options[iterationIndex % q.options.length] : 'Yes',
           q.options,
-          { radioBiases: tech.radioBiases }
+          profile
         );
         break;
       case 'checkbox':
@@ -550,28 +703,34 @@ function generateMockResponses(questions, userContext = '', iterationIndex = 0) 
         }
         break;
       case 'scale':
-        value = tech.id === 'unaware_oblivious' ? rand(1, 2) : rand(3, 5);
+        value = profile.techArchetype === 'unaware_oblivious' ? rand(1, 2) : rand(3, 5);
         break;
       case 'textarea':
         value = paras[iterationIndex % paras.length];
         break;
       default: {
-        const t = (q.title || '').toLowerCase();
-        if (t.includes('name')) value = name;
-        else if (t.includes('email')) value = email;
-        else value = texts[iterationIndex % texts.length];
+        const idVal = identityValueFor(q, profile);
+        if (idVal !== null) {
+          value = idVal;
+        } else {
+          value = texts[iterationIndex % texts.length];
+        }
       }
     }
-    return { id: q.id, type: q.type, value };
+    return { id: q.id, type: q.type, value, title: q.title };
   });
 }
 
 module.exports = {
   generateFormResponses,
   generateMockResponses,
+  makeIdentity,
+  detectIdentityFields,
+  identityValueFor,
   buildRespondentProfile,
   getRandomPersonaSeed,
   extractUsedSnippets,
+  selectOptionWithVariance,
   SYSTEM_PROMPT,
   PERSONAS,
   PERSONA_STYLES: PERSONAS,
@@ -579,4 +738,5 @@ module.exports = {
   BANNED_PHRASES,
   PRIMARY_MODEL,
   FALLBACK_MODEL,
+  CANDIDATE_MODELS,
 };

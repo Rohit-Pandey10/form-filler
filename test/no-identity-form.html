@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Anonymous Product Feedback Survey</title>
+  <style>
+    body { font-family: sans-serif; padding: 30px; background: #fafafa; }
+    .card { background: white; padding: 20px; border-radius: 8px; margin-bottom: 15px; border: 1px solid #ddd; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1 class="header-title">Anonymous Product Satisfaction Survey</h1>
+    <p>Please share your feedback anonymously. No identity is collected.</p>
+  </div>
+
+  <div role="listitem" class="card Qr7Oae">
+    <div role="heading" class="M7eMe">How often do you use our developer CLI?</div>
+    <div role="radiogroup">
+      <div role="radio" aria-checked="false" aria-label="Daily">Daily</div>
+      <div role="radio" aria-checked="false" aria-label="Weekly">Weekly</div>
+      <div role="radio" aria-checked="false" aria-label="Monthly">Monthly</div>
+    </div>
+  </div>
+
+  <div role="listitem" class="card Qr7Oae">
+    <div role="heading" class="M7eMe">What is your favorite feature?</div>
+    <textarea name="feature" placeholder="Your comments"></textarea>
+  </div>
+
+  <div role="listitem" class="card Qr7Oae">
+    <div role="heading" class="M7eMe">Rate overall satisfaction</div>
+    <select name="rating">
+      <option value="5">5 - Excellent</option>
+      <option value="4">4 - Good</option>
+      <option value="3">3 - Average</option>
+    </select>
+  </div>
+
+  <button type="submit" class="btn-submit">Submit</button>
+  <div id="confirmation" style="display:none;">Your response has been recorded.</div>
+</body>
+</html>
