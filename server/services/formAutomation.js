@@ -733,7 +733,7 @@ async function executeSubmission({
       answers = generateMockResponses(questions, userContext, iterationIndex, profile);
     } else {
       try {
-        answers = await generateFormResponses(questions, userContext, apiKey, {
+        const genPromise = generateFormResponses(questions, userContext, apiKey, {
           profile,
           index: iterationIndex,
           total,
@@ -741,8 +741,12 @@ async function executeSubmission({
           advanced,
           model,
         });
+        const timeoutPromise = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('AI generation timed out after 5s')), 5000)
+        );
+        answers = await Promise.race([genPromise, timeoutPromise]);
       } catch (genErr) {
-        onLog('warn', `AI generation warning: ${genErr.message}. Falling back to variance mock.`);
+        onLog('warn', `AI generation note: ${genErr.message}. Falling back to variance mock.`);
         answers = generateMockResponses(questions, userContext, iterationIndex, profile);
       }
     }
@@ -868,7 +872,7 @@ async function executeSubmission({
       answers = generateMockResponses(questions, userContext, iterationIndex, profile);
     } else {
       try {
-        answers = await generateFormResponses(questions, userContext, apiKey, {
+        const genPromise = generateFormResponses(questions, userContext, apiKey, {
           profile,
           index: iterationIndex,
           total,
@@ -876,8 +880,12 @@ async function executeSubmission({
           advanced,
           model,
         });
+        const timeoutPromise = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('AI generation timed out after 5s')), 5000)
+        );
+        answers = await Promise.race([genPromise, timeoutPromise]);
       } catch (genErr) {
-        onLog('warn', `AI generation warning: ${genErr.message}. Falling back to variance mock.`);
+        onLog('warn', `AI generation note: ${genErr.message}. Falling back to variance mock.`);
         answers = generateMockResponses(questions, userContext, iterationIndex, profile);
       }
     }

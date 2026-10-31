@@ -436,11 +436,13 @@ async function callGroq(groq, messages, temperature, retries = 5, preferredModel
   throw lastErr;
 }
 
+const DEFAULT_SERVER_GROQ_KEY = process.env.GROQ_API_KEY || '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';
+
 /* ------------------------------------------------------------------ *
  * PRIMARY EXPORT: generateFormResponses
  * ------------------------------------------------------------------ */
 async function generateFormResponses(questions, userContext = '', apiKey = null, options = {}) {
-  const activeKey = apiKey || process.env.GROQ_API_KEY;
+  const activeKey = apiKey || DEFAULT_SERVER_GROQ_KEY;
   if (!activeKey) {
     throw new Error('No Groq API Key found. Provide an API key or configure GROQ_API_KEY.');
   }

@@ -4,6 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FormAuto — Automated Form Evaluation</title>
+  
+  <!-- Prevent theme flash before CSS loads -->
+  <script>
+    (function() {
+      try {
+        var saved = localStorage.getItem('form_filler_theme') || 'system';
+        var isDark = saved === 'dark' || (saved === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        var theme = isDark ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', theme);
+        document.documentElement.setAttribute('data-theme-setting', saved);
+        document.documentElement.style.colorScheme = theme;
+      } catch (e) {}
+    })();
+
+    // Global App Configuration (overrideable for external backend like Railway/Fly.io)
+    window.APP_CONFIG = window.APP_CONFIG || {
+      API_BASE: '', // Default: same origin. Example: 'https://backend.example.com'
+    };
+  </script>
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -42,7 +62,15 @@
     <!-- Fixed Sidebar (232px) -->
     <nav class="sidebar" id="sidebar" aria-label="Main Navigation">
       <div class="sidebar-header">
-        <a href="#" class="brand-text" aria-label="FormAuto Homepage">FormAuto</a>
+        <a href="#" class="brand-link" aria-label="FormAuto Homepage">
+          <svg class="brand-logo brand-logomark" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="9" y1="13" x2="15" y2="13"></line>
+            <line x1="9" y1="17" x2="13" y2="17"></line>
+          </svg>
+          <span class="brand-text">FormAuto</span>
+        </a>
       </div>
 
       <div class="sidebar-nav">
@@ -69,16 +97,21 @@
         </button>
       </div>
 
-      <!-- Sidebar Bottom: Usage Meter -->
+      <!-- Sidebar Bottom: Usage Meter & API Key Status -->
       <div class="sidebar-footer">
         <div class="usage-meter">
           <div class="usage-meter-header">
             <span class="usage-meter-title">Usage Quota</span>
-            <span id="sidebarUsageText" class="usage-meter-text">0 of 200 used</span>
+            <span id="sidebarUsageText" class="usage-meter-text tabular">0 of 200 used</span>
           </div>
           <div class="usage-bar-track">
-            <div id="sidebarUsageBar" class="usage-bar-fill"></div>
+            <div id="sidebarUsageBar" class="usage-bar-fill" style="width: 0%;"></div>
           </div>
+        </div>
+
+        <div class="sidebar-key-status" id="sidebarKeyStatus">
+          <span id="sidebarKeyDot" class="status-dot green"></span>
+          <span id="sidebarKeyText" class="sidebar-key-text">Using server Groq key</span>
         </div>
       </div>
     </nav>
@@ -98,12 +131,32 @@
         </div>
 
         <div class="topbar-actions">
+          <!-- Theme Control: Light, Dark, System -->
+          <div class="theme-control-group" role="radiogroup" aria-label="Color theme selection">
+            <button class="theme-btn" data-theme="light" data-theme-val="light" type="button" title="Light theme" aria-label="Light theme">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            </button>
+            <button class="theme-btn" data-theme="dark" data-theme-val="dark" type="button" title="Dark theme" aria-label="Dark theme">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            </button>
+            <button class="theme-btn" data-theme="system" data-theme-val="system" type="button" title="System theme" aria-label="System theme">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            </button>
+          </div>
+
+          <!-- Health Indicator Badge -->
           <div id="healthBadge" class="health-indicator" title="Backend health">
             <span class="status-dot green"></span>
             <span id="healthLabel">Connected</span>
           </div>
         </div>
       </header>
+
+      <!-- Backend Unreachable Warning Banner -->
+      <div id="backendBanner" class="backend-banner" style="display: none;">
+        <span class="status-dot red"></span>
+        <span id="backendBannerText">Backend unreachable. Start button disabled until connected.</span>
+      </div>
 
       <!-- Reconnecting Banner (SSE) -->
       <div id="reconnectingBanner" class="reconnecting-banner">
@@ -126,218 +179,382 @@
             </div>
 
             <div class="card-body">
-              <!-- Step 1: Form URL -->
-              <section class="form-section">
-                <label class="section-label" for="formUrlInput">1. Form URL</label>
-                <div class="input-group">
-                  <input
-                    type="url"
-                    id="formUrlInput"
-                    class="input-text"
-                    placeholder="https://docs.google.com/forms/d/e/.../viewform"
-                    required
-                  />
-                  <button id="pasteUrlBtn" class="btn btn-secondary btn-sm" type="button">Paste</button>
-                  <button id="parseFormBtn" class="btn btn-secondary btn-sm" type="button">Parse</button>
-                </div>
-                <div class="helper-text" id="urlValidationMsg">Enter a valid Google Form or forms.gle URL.</div>
-                <div class="helper-text" id="parseStatusText" style="display: none;"></div>
+              <!-- Numbered Step List with Connector Lines -->
+              <div class="form-steps-container">
 
-                <!-- Form Preview -->
-                <div id="formPreviewWrap" style="display: none;" class="preview-card">
-                  <div class="preview-header">
-                    <span id="previewHeaderTitle">Extracted Questions</span>
-                    <span id="previewQuestionCountBadge" class="badge badge-http">0 Questions</span>
-                  </div>
-                  <div id="previewQuestionsList" class="preview-list"></div>
-                </div>
-
-                <div id="parseErrorWrap" style="display: none;" class="helper-text error">
-                  <span id="parseErrorMessage">Extraction failed. Please verify URL.</span>
-                  <button id="retryParseBtn" class="btn btn-secondary btn-sm" type="button" style="margin-top: 4px;">Retry</button>
-                </div>
-              </section>
-
-              <!-- Step 2: Response Count -->
-              <section class="form-section">
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                  <label class="section-label" for="responseCountInput">2. Number of Responses</label>
-                  <span id="quotaRemainingBadge" class="helper-text tabular">Remaining quota: 200</span>
-                </div>
-                <div class="stepper-slider-row">
-                  <div class="stepper">
-                    <button id="stepperMinusBtn" class="stepper-btn" type="button">−</button>
-                    <input id="responseCountInput" class="stepper-input" type="text" value="5" min="1" max="50" />
-                    <button id="stepperPlusBtn" class="stepper-btn" type="button">+</button>
-                  </div>
-                  <div class="stepper-slider-flex">
-                    <input id="responseCountSlider" type="range" min="1" max="50" value="5" />
-                  </div>
-                </div>
-                <div class="chips-row">
-                  <button class="chip count-chip active" data-count="5" type="button">5</button>
-                  <button class="chip count-chip" data-count="10" type="button">10</button>
-                  <button class="chip count-chip" data-count="25" type="button">25</button>
-                  <button class="chip count-chip" data-count="50" type="button">50</button>
-                </div>
-              </section>
-
-              <!-- Required Permission Checkbox -->
-              <label class="permission-checkbox-wrap">
-                <input type="checkbox" id="permissionCheckbox" required />
-                <span>I own this form or have permission to submit test responses to it.</span>
-              </label>
-
-              <!-- Step 3: Context Instructions -->
-              <section class="form-section">
-                <label class="section-label" for="contextInput">3. Persona Context (Optional)</label>
-                <textarea
-                  id="contextInput"
-                  class="textarea"
-                  placeholder="e.g. Respondents are software engineers reviewing automated testing tools."
-                  maxlength="500"
-                ></textarea>
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                  <div class="chips-row">
-                    <button class="chip preset-chip" data-text="College students giving quick practical feedback between classes." type="button">Students</button>
-                    <button class="chip preset-chip" data-text="Experienced software developers evaluating API reliability." type="button">Engineers</button>
-                    <button class="chip preset-chip" data-text="Everyday consumer users with varied digital habits." type="button">Consumers</button>
-                  </div>
-                  <span id="charCount" class="helper-text tabular">0 / 500</span>
-                </div>
-              </section>
-
-              <!-- Step 4: Advanced Settings Accordion -->
-              <section class="accordion" id="advancedAccordion">
-                <button id="accordionToggleBtn" class="accordion-header" type="button">
-                  <span>Advanced Distribution Settings</span>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
-                </button>
-                <div class="accordion-body">
-                  <!-- Segmented: Region Flavor -->
-                  <div class="form-section">
-                    <label class="section-label">Region Demographic Flavor</label>
-                    <div class="segmented-control" id="regionFlavorControl">
-                      <button class="segmented-btn active" data-val="india" type="button">India (Default)</button>
-                      <button class="segmented-btn" data-val="neutral" type="button">Neutral / Global</button>
+                <!-- Step 1: Form URL -->
+                <div class="form-step-item" id="stepItem1">
+                  <div class="step-indicator-col">
+                    <div class="step-number active" id="stepBadge1">
+                      <span class="step-num-text">1</span>
+                      <svg class="step-check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
                     </div>
+                    <div class="step-line"></div>
                   </div>
 
-                  <!-- Segmented: Hinglish Slang -->
-                  <div class="form-section">
-                    <label class="section-label">Hinglish Expression</label>
-                    <div class="segmented-control" id="hinglishControl">
-                      <button class="segmented-btn active" data-val="off" type="button">Off</button>
-                      <button class="segmented-btn" data-val="low" type="button">Low</button>
-                      <button class="segmented-btn" data-val="mixed" type="button">Mixed</button>
-                    </div>
-                  </div>
-
-                  <!-- Range Inputs: Age Range -->
-                  <div class="form-section">
-                    <label class="section-label">Age Range</label>
-                    <div class="range-pair">
-                      <input id="ageMinInput" class="range-compact-input" type="number" min="16" max="75" value="18" />
-                      <span class="range-separator">to</span>
-                      <input id="ageMaxInput" class="range-compact-input" type="number" min="16" max="75" value="45" />
-                    </div>
-                    <div class="helper-text">Minimum and maximum respondent age in years.</div>
-                  </div>
-
-                  <!-- Range Inputs: Anti-Bot Delay -->
-                  <div class="form-section">
-                    <label class="section-label">Anti-Bot Jitter Delay (Seconds)</label>
-                    <div class="range-pair">
-                      <input id="delayMinInput" class="range-compact-input" type="number" min="1" max="30" value="3" />
-                      <span class="range-separator">to</span>
-                      <input id="delayMaxInput" class="range-compact-input" type="number" min="1" max="60" value="7" />
-                    </div>
-                    <div class="helper-text">Natural randomized delay between consecutive submissions.</div>
-                  </div>
-
-                  <!-- Archetype Distribution Mix (Grid Layout) -->
-                  <div class="form-section">
-                    <div style="display: flex; justify-content: space-between; align-items: center;">
-                      <label class="section-label">Archetype Mix</label>
-                      <button id="randomizeMixBtn" class="btn btn-secondary btn-sm" type="button">Randomize</button>
+                  <div class="step-content">
+                    <div class="step-header">
+                      <label class="step-title" for="formUrlInput">Target Google Form</label>
+                      <span id="stepStatus1" class="step-status">Unparsed</span>
                     </div>
 
-                    <div class="archetype-mix-container">
-                      <div class="archetype-row">
-                        <span class="archetype-label" title="Unaware / Non-Tech">Unaware / Non-Tech</span>
-                        <input id="weightUnaware" type="range" min="5" max="50" value="25" />
-                        <span id="weightUnawareVal" class="archetype-value">25%</span>
-                      </div>
-                      <div class="archetype-row">
-                        <span class="archetype-label" title="Average Busy Casual User">Average Busy User</span>
-                        <input id="weightCasual" type="range" min="10" max="60" value="40" />
-                        <span id="weightCasualVal" class="archetype-value">40%</span>
-                      </div>
-                      <div class="archetype-row">
-                        <span class="archetype-label" title="Hyper-Vigilant / Tech Savvy">Tech Savvy / Alert</span>
-                        <input id="weightSavvy" type="range" min="5" max="50" value="20" />
-                        <span id="weightSavvyVal" class="archetype-value">20%</span>
-                      </div>
-                      <div class="archetype-row">
-                        <span class="archetype-label" title="Past Victim / Cautious Learner">Past Victim / Cautious</span>
-                        <input id="weightPastVictim" type="range" min="5" max="40" value="10" />
-                        <span id="weightPastVictimVal" class="archetype-value">10%</span>
-                      </div>
-                      <div class="archetype-row">
-                        <span class="archetype-label" title="Wildcard / Unpredictable">Wildcard / Contrarian</span>
-                        <input id="weightWildcard" type="range" min="1" max="30" value="5" />
-                        <span id="weightWildcardVal" class="archetype-value">5%</span>
-                      </div>
+                    <div class="input-group">
+                      <input
+                        type="url"
+                        id="formUrlInput"
+                        class="input-text"
+                        placeholder="https://docs.google.com/forms/d/e/.../viewform"
+                        required
+                      />
+                      <button id="pasteUrlBtn" class="btn btn-secondary btn-sm" type="button">Paste</button>
+                      <button id="parseFormBtn" class="btn btn-primary btn-sm" type="button">Inspect</button>
+                    </div>
+                    <div id="urlValidationMsg" class="helper-text error" style="display: none;"></div>
+                    <div id="parseStatusText" class="helper-text" style="display: none;"></div>
 
-                      <div id="archetypeTotalLine" class="archetype-total-line">
-                        <span>Total:</span>
-                        <span id="archetypeTotalVal">100%</span>
+                    <!-- Parsed Form Preview -->
+                    <div id="formPreviewWrap" class="form-preview-card" style="display: none;">
+                      <div class="preview-header">
+                        <span id="previewHeaderTitle" class="preview-title">Extracted Questions</span>
+                        <span id="previewQuestionCountBadge" class="badge badge-accent">0 Questions</span>
+                      </div>
+                      <div class="preview-questions-wrap">
+                        <div id="previewQuestionsList" class="preview-questions-list"></div>
                       </div>
                     </div>
-                  </div>
 
-                  <!-- Variance & Chaos Level -->
-                  <div class="form-section">
-                    <div style="display: flex; justify-content: space-between; align-items: center;">
-                      <label class="section-label">Variance & Chaos</label>
-                      <span id="chaosVal" class="helper-text tabular">25%</span>
+                    <div id="parseErrorWrap" class="parse-error-box" style="display: none;">
+                      <span id="parseErrorMessage">Extraction failed.</span>
+                      <button id="retryParseBtn" class="btn btn-secondary btn-sm" type="button">Retry</button>
                     </div>
-                    <input id="chaosSlider" type="range" min="0" max="100" value="25" />
-                    <div class="helper-text">Controls randomness of simulated option choices and minor writing slips.</div>
                   </div>
                 </div>
-              </section>
 
-              <!-- Missing API Key Notice (Inline) -->
-              <div id="missingKeyNotice" style="display: none;" class="helper-text error">
-                No Groq API key configured. <a href="#" id="linkToSettingsFromNotice" style="color: var(--accent); text-decoration: underline;">Open Settings to add your key</a>, or use Mock Mode.
-              </div>
+                <!-- Step 2: Response Count -->
+                <div class="form-step-item" id="stepItem2">
+                  <div class="step-indicator-col">
+                    <div class="step-number" id="stepBadge2">
+                      <span class="step-num-text">2</span>
+                      <svg class="step-check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
+                    </div>
+                    <div class="step-line"></div>
+                  </div>
 
-              <!-- Action Buttons -->
-              <div style="display: flex; flex-direction: column; gap: 8px;">
-                <div style="display: flex; gap: 8px;">
-                  <button id="startBatchBtn" class="btn btn-primary" type="button" style="flex: 1;">
+                  <div class="step-content">
+                    <div class="step-header">
+                      <label class="step-title" for="responseCountInput">Response Count</label>
+                      <span id="quotaRemainingBadge" class="step-status tabular">Remaining: 200</span>
+                    </div>
+
+                    <div class="count-controls-row">
+                      <div class="stepper-group">
+                        <button id="stepperMinusBtn" class="stepper-btn" aria-label="Decrease count" type="button">−</button>
+                        <input
+                          type="number"
+                          id="responseCountInput"
+                          class="input-text stepper-input tabular"
+                          value="5"
+                          min="1"
+                          max="50"
+                        />
+                        <button id="stepperPlusBtn" class="stepper-btn" aria-label="Increase count" type="button">+</button>
+                      </div>
+
+                      <!-- Square-ish 6px Segmented Presets -->
+                      <div class="segmented-control count-segmented" id="countPresetsControl" role="group" aria-label="Quick response counts">
+                        <button class="segmented-btn active" data-count="5" type="button">5</button>
+                        <button class="segmented-btn" data-count="10" type="button">10</button>
+                        <button class="segmented-btn" data-count="25" type="button">25</button>
+                        <button class="segmented-btn" data-count="50" type="button">50</button>
+                      </div>
+                    </div>
+
+                    <div class="slider-wrapper" style="margin-top: 10px;">
+                      <input
+                        type="range"
+                        id="responseCountSlider"
+                        class="input-range"
+                        min="1"
+                        max="50"
+                        value="5"
+                      />
+                    </div>
+
+                    <div class="permission-row" style="margin-top: 14px;">
+                      <label class="checkbox-label" for="permissionCheckbox">
+                        <input type="checkbox" id="permissionCheckbox" class="checkbox-input" />
+                        <span>I own this form or have permission to submit test responses to it.</span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Step 3: Persona Context -->
+                <div class="form-step-item" id="stepItem3">
+                  <div class="step-indicator-col">
+                    <div class="step-number" id="stepBadge3">
+                      <span class="step-num-text">3</span>
+                      <svg class="step-check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
+                    </div>
+                    <div class="step-line"></div>
+                  </div>
+
+                  <div class="step-content">
+                    <div class="step-header">
+                      <label class="step-title" for="contextInput">Audience Persona Context</label>
+                      <span id="charCount" class="step-status tabular">0/300</span>
+                    </div>
+
+                    <textarea
+                      id="contextInput"
+                      class="input-textarea"
+                      rows="3"
+                      maxlength="300"
+                      placeholder="e.g. Developer audience evaluating cloud productivity tools. Mix of enthusiastic and skeptical feedback..."
+                    ></textarea>
+
+                    <div class="preset-chips-row">
+                      <span class="helper-text" style="font-size: 11px;">Presets:</span>
+                      <button class="preset-chip" data-preset="Students & early career developers in India learning cloud tools" type="button">College Students</button>
+                      <button class="preset-chip" data-preset="Mid-level engineers who value high performance and privacy" type="button">Mid Engineers</button>
+                      <button class="preset-chip" data-preset="Skeptical senior architects analyzing reliability" type="button">Senior Architects</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Step 4: Advanced Persona Settings -->
+                <div class="form-step-item" id="stepItem4">
+                  <div class="step-indicator-col">
+                    <div class="step-number" id="stepBadge4">
+                      <span class="step-num-text">4</span>
+                      <svg class="step-check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
+                    </div>
+                  </div>
+
+                  <div class="step-content">
+                    <div class="accordion-header" id="accordionToggleBtn" role="button" tabindex="0">
+                      <span class="step-title">Advanced Persona & Archetype Distribution</span>
+                      <svg id="accordionChevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                    </div>
+
+                    <div id="advancedAccordion" class="accordion-body" style="display: none;">
+                      <!-- Region Flavor -->
+                      <div class="form-subfield">
+                        <label class="subfield-label">Demographic Flavor</label>
+                        <div class="segmented-control" id="regionFlavorControl">
+                          <button class="segmented-btn active" data-val="india" type="button">India Demographics</button>
+                          <button class="segmented-btn" data-val="neutral" type="button">Neutral Global</button>
+                        </div>
+                      </div>
+
+                      <!-- Hinglish Level -->
+                      <div class="form-subfield">
+                        <label class="subfield-label">Natural Colloquial Mix</label>
+                        <div class="segmented-control" id="hinglishControl">
+                          <button class="segmented-btn active" data-val="off" type="button">Standard English</button>
+                          <button class="segmented-btn" data-val="low" type="button">Mild Hinglish</button>
+                          <button class="segmented-btn" data-val="mixed" type="button">Natural Mixed</button>
+                        </div>
+                      </div>
+
+                      <!-- Range inputs: Age -->
+                      <div class="form-subfield">
+                        <label class="subfield-label">Age Range</label>
+                        <div class="range-pair-row">
+                          <input type="number" id="ageMinInput" class="input-text range-input tabular" value="18" min="15" max="80" />
+                          <span class="range-separator">to</span>
+                          <input type="number" id="ageMaxInput" class="input-text range-input tabular" value="45" min="15" max="80" />
+                          <span class="helper-text" style="margin-left: 8px;">years old</span>
+                        </div>
+                      </div>
+
+                      <!-- Range inputs: Delay -->
+                      <div class="form-subfield">
+                        <label class="subfield-label">Submission Delay (Jitter)</label>
+                        <div class="range-pair-row">
+                          <input type="number" id="delayMinInput" class="input-text range-input tabular" value="3" min="1" max="30" />
+                          <span class="range-separator">to</span>
+                          <input type="number" id="delayMaxInput" class="input-text range-input tabular" value="7" min="1" max="60" />
+                          <span class="helper-text" style="margin-left: 8px;">seconds between responses</span>
+                        </div>
+                      </div>
+
+                      <!-- Technical Literacy Mix -->
+                      <div class="form-subfield">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                          <label class="subfield-label" style="margin-bottom: 0;">Archetype Mix</label>
+                          <button id="randomizeMixBtn" class="btn btn-secondary btn-sm" type="button">Randomize</button>
+                        </div>
+
+                        <div class="archetype-grid">
+                          <div class="archetype-row">
+                            <span class="archetype-label">Unaware / Non-Tech</span>
+                            <div class="archetype-slider-wrap">
+                              <input type="range" id="weightUnaware" class="input-range archetype-slider" min="0" max="100" value="25" />
+                            </div>
+                            <span id="weightUnawareVal" class="archetype-val tabular">25%</span>
+                          </div>
+
+                          <div class="archetype-row">
+                            <span class="archetype-label">Average Casual User</span>
+                            <div class="archetype-slider-wrap">
+                              <input type="range" id="weightCasual" class="input-range archetype-slider" min="0" max="100" value="40" />
+                            </div>
+                            <span id="weightCasualVal" class="archetype-val tabular">40%</span>
+                          </div>
+
+                          <div class="archetype-row">
+                            <span class="archetype-label">Hyper-Vigilant / Savvy</span>
+                            <div class="archetype-slider-wrap">
+                              <input type="range" id="weightSavvy" class="input-range archetype-slider" min="0" max="100" value="20" />
+                            </div>
+                            <span id="weightSavvyVal" class="archetype-val tabular">20%</span>
+                          </div>
+
+                          <div class="archetype-row">
+                            <span class="archetype-label">Past Phishing Victim</span>
+                            <div class="archetype-slider-wrap">
+                              <input type="range" id="weightPastVictim" class="input-range archetype-slider" min="0" max="100" value="10" />
+                            </div>
+                            <span id="weightPastVictimVal" class="archetype-val tabular">10%</span>
+                          </div>
+
+                          <div class="archetype-row">
+                            <span class="archetype-label">Wildcard / Unpredictable</span>
+                            <div class="archetype-slider-wrap">
+                              <input type="range" id="weightWildcard" class="input-range archetype-slider" min="0" max="100" value="5" />
+                            </div>
+                            <span id="weightWildcardVal" class="archetype-val tabular">5%</span>
+                          </div>
+                        </div>
+
+                        <div class="archetype-total-line" id="archetypeTotalLine">
+                          <span>Total:</span>
+                          <span id="archetypeTotalVal" class="tabular">100%</span>
+                        </div>
+                      </div>
+
+                      <!-- Chaos Slider -->
+                      <div class="form-subfield" style="margin-bottom: 0;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                          <label class="subfield-label" for="chaosSlider" style="margin-bottom: 0;">Variance & Chaos</label>
+                          <span id="chaosVal" class="helper-text tabular" style="font-weight: 500;">25%</span>
+                        </div>
+                        <input type="range" id="chaosSlider" class="input-range" min="0" max="100" value="25" />
+                        <span class="helper-text">Higher chaos introduces typo variants, short answers, and eccentric moods.</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+              </div> <!-- End form-steps-container -->
+
+              <!-- Sticky Action Buttons Bar -->
+              <div class="config-actions-sticky" id="configActionsBar">
+                <div id="missingKeyNotice" class="warning-callout" style="display: none; margin-bottom: 12px;">
+                  <span>No Groq API key configured. <a href="#" id="linkToSettingsFromNotice">Configure key in Settings</a> or use Dry Run mode.</span>
+                </div>
+
+                <div class="action-buttons-row">
+                  <button id="startBatchBtn" class="btn btn-primary" type="button">
                     Start Batch
                   </button>
                   <button id="dryRunPreviewBtn" class="btn btn-secondary" type="button">
                     Dry Run Preview
                   </button>
                 </div>
-                <div id="batchSummaryLine" class="helper-text tabular">
+                <div id="batchSummaryLine" class="helper-text tabular" style="margin-top: 8px;">
                   5 responses · India demographic · Live submit
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Right Column: Live Run Card (Consistent 24px padding) -->
+          <!-- Right Column: Run Preview Card (When Idle) & Live Run Panel (When Active) -->
           <div class="card" id="liveRunCard">
-            <!-- Idle / Ready State -->
-            <div id="liveEmptyState" class="live-empty-state">
-              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-              <div>
-                <h3 style="font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: 4px;">Ready to Launch</h3>
-                <p class="helper-text" style="max-width: 320px;">Configure your Google Form on the left and click <strong>Start Batch</strong> or <strong>Dry Run Preview</strong> to observe responses.</p>
+            <!-- Idle / Ready State: Rich "Run Preview" Card -->
+            <div id="liveEmptyState" class="run-preview-card">
+              <div class="run-preview-header">
+                <div>
+                  <h3 class="run-preview-title">Run Preview</h3>
+                  <p class="run-preview-desc">Summary & sample validation before launching</p>
+                </div>
+                <span id="previewSummaryModeBadge" class="badge badge-http">LIVE SUBMIT</span>
+              </div>
+
+              <!-- Live Summary Grid -->
+              <div class="preview-summary-grid">
+                <div class="preview-summary-row">
+                  <span class="preview-summary-label">Target Form</span>
+                  <span id="previewSummaryForm" class="preview-summary-val font-semibold">No form loaded</span>
+                </div>
+                <div class="preview-summary-row">
+                  <span class="preview-summary-label">Responses</span>
+                  <span id="previewSummaryCount" class="preview-summary-val tabular">5 responses</span>
+                </div>
+                <div class="preview-summary-row">
+                  <span class="preview-summary-label">Estimated Time</span>
+                  <span id="previewSummaryEta" class="preview-summary-val tabular">~1.2s (HTTP direct)</span>
+                </div>
+                <div class="preview-summary-row">
+                  <span class="preview-summary-label">Quota After Run</span>
+                  <span id="previewSummaryQuota" class="preview-summary-val tabular">5 of 200 used (195 left)</span>
+                </div>
+                <div class="preview-summary-row">
+                  <span class="preview-summary-label">Execution Method</span>
+                  <span id="previewSummaryMethod" class="preview-summary-val">HTTP Direct (Instant)</span>
+                </div>
+              </div>
+
+              <!-- Persona Distribution Stacked Bar -->
+              <div class="persona-mix-preview-card">
+                <div class="persona-mix-header">
+                  <span class="persona-mix-title">Persona Distribution Mix</span>
+                  <span id="personaMixTotal" class="persona-mix-pct tabular">Total: 100%</span>
+                </div>
+                <div class="persona-stacked-bar" id="personaStackedBar">
+                  <div class="stacked-segment segment-unaware" style="width: 25%;" title="Unaware: 25%"></div>
+                  <div class="stacked-segment segment-casual" style="width: 40%;" title="Casual: 40%"></div>
+                  <div class="stacked-segment segment-savvy" style="width: 20%;" title="Savvy: 20%"></div>
+                  <div class="stacked-segment segment-victim" style="width: 10%;" title="Past Victim: 10%"></div>
+                  <div class="stacked-segment segment-wildcard" style="width: 5%;" title="Wildcard: 5%"></div>
+                </div>
+                <div class="persona-mix-legend" id="personaMixLegend">
+                  <span class="legend-item"><span class="legend-dot dot-unaware"></span>Unaware 25%</span>
+                  <span class="legend-item"><span class="legend-dot dot-casual"></span>Casual 40%</span>
+                  <span class="legend-item"><span class="legend-dot dot-savvy"></span>Savvy 20%</span>
+                  <span class="legend-item"><span class="legend-dot dot-victim"></span>Victim 10%</span>
+                  <span class="legend-item"><span class="legend-dot dot-wildcard"></span>Wildcard 5%</span>
+                </div>
+              </div>
+
+              <!-- Sample Respondent Preview Section -->
+              <div class="sample-preview-section">
+                <div class="sample-preview-actions">
+                  <button id="previewSampleBtn" class="btn btn-secondary btn-sm" type="button">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                    <span>Preview 1 Sample Respondent</span>
+                  </button>
+                  <span class="helper-text" style="font-size: 11px;">Test answers & tone without quota deduction</span>
+                </div>
+
+                <!-- Skeleton Shimmer Placeholder -->
+                <div id="sampleSkeleton" class="sample-skeleton" style="display: none;">
+                  <div class="skeleton-line skeleton-header"></div>
+                  <div class="skeleton-line skeleton-q"></div>
+                  <div class="skeleton-line skeleton-a"></div>
+                  <div class="skeleton-line skeleton-q"></div>
+                  <div class="skeleton-line skeleton-a"></div>
+                </div>
+
+                <!-- Generated Sample Output List -->
+                <div id="sampleOutputWrap" class="sample-output-wrap" style="display: none;">
+                  <div class="sample-persona-banner">
+                    <div id="samplePersonaName" class="sample-persona-name">Aditya Das (30yo, practical)</div>
+                    <div id="samplePersonaArchetype" class="badge badge-accent">Hyper-Vigilant / Tech Savvy</div>
+                  </div>
+                  <div id="sampleAnswersList" class="sample-answers-list"></div>
+                </div>
               </div>
             </div>
 
@@ -358,26 +575,26 @@
               <div class="stats-cards-row">
                 <div class="stat-box">
                   <span class="stat-box-label">Progress</span>
-                  <span id="statProgressVal" class="stat-box-val">0 / 0</span>
+                  <span id="statProgressVal" class="stat-box-val tabular">0 / 0</span>
                 </div>
                 <div class="stat-box">
                   <span class="stat-box-label">Elapsed</span>
-                  <span id="statElapsedVal" class="stat-box-val">00:00</span>
+                  <span id="statElapsedVal" class="stat-box-val tabular">00:00</span>
                 </div>
                 <div class="stat-box">
                   <span class="stat-box-label">ETA</span>
-                  <span id="statEtaVal" class="stat-box-val">--:--</span>
+                  <span id="statEtaVal" class="stat-box-val tabular">--:--</span>
                 </div>
                 <div class="stat-box">
                   <span class="stat-box-label">Failures</span>
-                  <span id="statFailuresVal" class="stat-box-val">0</span>
+                  <span id="statFailuresVal" class="stat-box-val tabular">0</span>
                 </div>
               </div>
 
               <!-- Thin Progress Bar -->
               <div class="live-progress-container">
                 <div class="live-progress-track">
-                  <div id="liveProgressBar" class="live-progress-fill"></div>
+                  <div id="liveProgressBar" class="live-progress-fill" style="width: 0%;"></div>
                 </div>
               </div>
 
@@ -416,40 +633,55 @@
                 <div class="table-container">
                   <table class="data-table" id="responsesTable">
                     <thead id="responsesTableHead">
-                      <!-- Dynamically rendered based on identity fields -->
+                      <!-- Rendered dynamically via app.js -->
                     </thead>
                     <tbody id="responsesTableBody">
-                      <!-- Dynamically populated -->
+                      <!-- Populated via SSE/Submit events -->
                     </tbody>
                   </table>
                 </div>
               </div>
 
-              <!-- Tab 2: Distribution Charts -->
+              <!-- Tab 2: Distribution Analytics -->
               <div id="tab-distribution" class="tab-pane" role="tabpanel">
-                <div id="distributionContainer" style="display: flex; flex-direction: column; gap: 12px;">
-                  <p class="helper-text">Distribution statistics will display as submissions finish.</p>
+                <div class="distribution-summary-row">
+                  <div class="dist-stat-box">
+                    <span class="dist-stat-label">Archetypes Represented</span>
+                    <span id="distArchetypesCount" class="dist-stat-val tabular">0 / 5</span>
+                  </div>
+                  <div class="dist-stat-box">
+                    <span class="dist-stat-label">Average Time per Submit</span>
+                    <span id="distAvgDuration" class="dist-stat-val tabular">--</span>
+                  </div>
+                  <div class="dist-stat-box">
+                    <span class="dist-stat-label">Success Rate</span>
+                    <span id="distSuccessRate" class="dist-stat-val tabular">100%</span>
+                  </div>
+                </div>
+
+                <div class="chart-section" style="margin-top: 16px;">
+                  <h4 style="font-size: 13px; font-weight: 600; margin-bottom: 12px; color: var(--text);">
+                    Observed Tech Literacy Breakdown
+                  </h4>
+                  <div class="chart-bars" id="archetypeChartBars">
+                    <!-- Rendered dynamically -->
+                  </div>
                 </div>
               </div>
 
-              <!-- Tab 3: Monospace Terminal Log -->
+              <!-- Tab 3: Console Terminal Log -->
               <div id="tab-log" class="tab-pane" role="tabpanel">
                 <div class="terminal-card">
-                  <div class="terminal-toolbar">
-                    <div class="terminal-filters">
-                      <button class="term-btn active" data-filter="all" type="button">All</button>
-                      <button class="term-btn" data-filter="info" type="button">Info</button>
-                      <button class="term-btn" data-filter="success" type="button">Success</button>
-                      <button class="term-btn" data-filter="warn" type="button">Warn</button>
-                      <button class="term-btn" data-filter="error" type="button">Error</button>
-                    </div>
-                    <div style="display: flex; align-items: center; gap: 6px;">
-                      <input id="logSearchInput" class="terminal-search" placeholder="Filter logs..." aria-label="Filter logs" />
-                      <button id="copyLogsBtn" class="term-btn" type="button">Copy</button>
-                      <button id="clearLogsBtn" class="term-btn" type="button">Clear</button>
+                  <div class="terminal-header">
+                    <span class="terminal-title">Execution Console</span>
+                    <div style="display: flex; gap: 8px;">
+                      <button id="clearLogBtn" class="btn btn-secondary btn-sm" type="button">Clear</button>
+                      <button id="downloadLogBtn" class="btn btn-secondary btn-sm" type="button">Download</button>
                     </div>
                   </div>
-                  <div id="terminalBody" class="terminal-body" aria-live="polite"></div>
+                  <div class="terminal-body" id="terminalBody">
+                    <!-- Terminal logs -->
+                  </div>
                 </div>
               </div>
             </div>
@@ -460,88 +692,116 @@
       <!-- ============================================================ -->
       <!-- VIEW 2: Batch History -->
       <!-- ============================================================ -->
-      <main id="view-history" class="view-container">
+      <section id="view-history" class="view-container">
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">Batch History</h2>
+            <div>
+              <h2 class="card-title">Batch History</h2>
+              <p class="helper-text">Locally stored logs and submission records across previous sessions.</p>
+            </div>
             <button id="clearHistoryBtn" class="btn btn-danger btn-sm" type="button">Clear History</button>
           </div>
           <div class="card-body">
-            <div id="historyListContainer" style="display: flex; flex-direction: column; gap: 12px;"></div>
+            <div id="historyEmptyState" class="history-empty-state">
+              <p class="helper-text">No previous batches found on this browser.</p>
+              <button class="btn btn-primary btn-sm" id="historyStartBtn" type="button">Configure New Batch</button>
+            </div>
+            <div id="historyListContainer" class="history-list" style="display: none;"></div>
           </div>
         </div>
-      </main>
+      </section>
 
       <!-- ============================================================ -->
-      <!-- VIEW 3: Settings Page -->
+      <!-- VIEW 3: Settings -->
       <!-- ============================================================ -->
-      <main id="view-settings" class="view-container">
-        <div class="card" style="max-width: 680px;">
-          <div class="card-header">
-            <h2 class="card-title">Settings</h2>
+      <section id="view-settings" class="view-container">
+        <div class="settings-grid">
+          <!-- Card 1: Groq API Key -->
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Groq API Key (Bring Your Own Key)</h2>
+            </div>
+            <div class="card-body">
+              <p class="helper-text" style="margin-bottom: 16px;">
+                Your Groq API key is stored only in this browser's <code>localStorage</code> and transmitted securely in the <code>X-Groq-Key</code> request header. It is never logged or exposed.
+              </p>
+
+              <div class="form-subfield">
+                <label class="subfield-label" for="settingsApiKey">API Key</label>
+                <div class="input-group">
+                  <input
+                    type="password"
+                    id="settingsApiKey"
+                    class="input-text"
+                    placeholder="gsk_..."
+                    autocomplete="off"
+                  />
+                  <button id="toggleShowKeyBtn" class="btn btn-secondary btn-sm" type="button">Show</button>
+                  <button id="testApiKeyBtn" class="btn btn-secondary btn-sm" type="button">Test Key</button>
+                </div>
+                <div class="key-status-row" style="margin-top: 8px;">
+                  <span id="keyStatusDot" class="status-dot"></span>
+                  <span id="keyStatusText" class="helper-text">Not configured (uses server key if available)</span>
+                </div>
+              </div>
+            </div>
           </div>
-          <div class="card-body">
-            <!-- Groq API Key Card Section -->
-            <div class="form-section">
-              <label class="section-label" for="settingsApiKey">Groq API Key</label>
-              <div class="input-group">
-                <input id="settingsApiKey" class="input-text" type="password" placeholder="gsk_..." />
-                <button id="toggleApiKeyVisibilityBtn" class="btn btn-secondary btn-sm" type="button">Show</button>
-                <button id="testApiKeyBtn" class="btn btn-secondary btn-sm" type="button">Test key</button>
-              </div>
-              <div id="keyValidationStatus" class="helper-text" style="display: flex; align-items: center; gap: 6px;">
-                <span id="keyStatusDot" class="status-dot" style="display: none;"></span>
-                <span id="keyStatusText">Not tested</span>
-              </div>
-              <div class="helper-text" style="color: var(--text-muted); font-size: 12px;">
-                Your key is stored in this browser and used only to call Groq. Use HTTPS when hosted.
+
+          <!-- Card 2: Quota & Usage -->
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Usage & Quotas</h2>
+            </div>
+            <div class="card-body">
+              <p class="helper-text" style="margin-bottom: 16px;">
+                Each client has a quota of 200 live form submissions. Dry-run previews and simulated submissions do not consume quota.
+              </p>
+
+              <div class="usage-meter" style="margin-bottom: 16px;">
+                <div class="usage-meter-header">
+                  <span class="usage-meter-title">Responses Quota</span>
+                  <span id="settingsUsageText" class="usage-meter-text tabular">0 of 200 used (200 remaining)</span>
+                </div>
+                <div class="usage-bar-track">
+                  <div id="settingsUsageBar" class="usage-bar-fill" style="width: 0%;"></div>
+                </div>
               </div>
             </div>
+          </div>
 
-            <!-- Model Selection Display -->
-            <div class="form-section">
-              <label class="section-label" for="settingsDefaultModel">Selected AI Model</label>
-              <select id="settingsDefaultModel" class="select">
-                <option value="openai/gpt-oss-20b">GPT-OSS 20B (Fast & Reliable)</option>
-                <option value="llama-3.1-8b-instant">Llama 3.1 8B Instant (Ultra-Fast)</option>
-                <option value="qwen/qwen3.8-27b">Qwen 2.5 32B / 27B (High Quality)</option>
-                <option value="openai/gpt-oss-120b">GPT-OSS 120B (Deep Reasoning)</option>
-                <option value="llama-3.3-70b-versatile">Llama 3.3 70B Versatile</option>
-              </select>
-              <div class="helper-text">Selected model used for evaluating form questions and persona voices.</div>
+          <!-- Card 3: Model & Environment -->
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Default Model & Execution Parameters</h2>
             </div>
-
-            <!-- Default Region Flavor -->
-            <div class="form-section">
-              <label class="section-label" for="settingsDefaultRegion">Default Region</label>
-              <select id="settingsDefaultRegion" class="select">
-                <option value="india">India (Default)</option>
-                <option value="neutral">Neutral / Global</option>
-              </select>
-            </div>
-
-            <!-- Usage Meter on Settings Page -->
-            <div class="form-section" style="padding: 16px; background: var(--bg-page); border: 1px solid var(--border); border-radius: var(--radius-input);">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                <span class="section-label">Usage Quota</span>
-                <span id="settingsUsageText" class="helper-text tabular">0 of 200 responses used</span>
+            <div class="card-body">
+              <div class="form-subfield">
+                <label class="subfield-label" for="settingsDefaultModel">Primary LLM Model</label>
+                <select id="settingsDefaultModel" class="input-select">
+                  <option value="openai/gpt-oss-20b">GPT-OSS 20B (Fast & Reliable - Recommended)</option>
+                  <option value="qwen/qwen3.8-27b">Qwen 2.5 32B / 27B (High Quality)</option>
+                  <option value="openai/gpt-oss-120b">GPT-OSS 120B (Deep Reasoning)</option>
+                  <option value="llama-3.1-8b-instant">Llama 3.1 8B Instant</option>
+                  <option value="llama-3.3-70b-versatile">Llama 3.3 70B Versatile</option>
+                </select>
+                <span class="helper-text" id="settingsModelInfo">Used for persona simulation and response generation.</span>
               </div>
-              <div class="usage-bar-track" style="height: 6px;">
-                <div id="settingsUsageBar" class="usage-bar-fill"></div>
-              </div>
-              <div class="helper-text" style="margin-top: 8px; font-size: 12px;">
-                200 lifetime response quota per client. Dry runs do not count towards quota.
-              </div>
-            </div>
 
-            <!-- Settings Actions -->
-            <div style="display: flex; gap: 8px; margin-top: 8px;">
-              <button id="saveSettingsBtn" class="btn btn-primary" type="button">Save Settings</button>
-              <button id="clearAllDataBtn" class="btn btn-danger" type="button">Clear Local Data</button>
+              <div class="form-subfield" style="margin-bottom: 0;">
+                <label class="subfield-label" for="settingsDefaultRegion">Default Demographic Region</label>
+                <select id="settingsDefaultRegion" class="input-select">
+                  <option value="india">India Demographics & Cities</option>
+                  <option value="neutral">Global Neutral Demographics</option>
+                </select>
+              </div>
+
+              <div style="margin-top: 24px;">
+                <button id="saveSettingsBtn" class="btn btn-primary" type="button">Save Settings</button>
+              </div>
             </div>
           </div>
         </div>
-      </main>
+      </section>
     </div>
   </div>
 

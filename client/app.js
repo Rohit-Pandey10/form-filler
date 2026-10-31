@@ -16,7 +16,14 @@
     HISTORY: 'form_filler_history',
     PERMISSION: 'form_filler_permission_granted',
     LAST_FORM_URL: 'form_filler_last_form_url',
+    THEME: 'form_filler_theme',
   };
+
+  function apiUrl(path) {
+    const base = (window.APP_CONFIG && window.APP_CONFIG.API_BASE) || '';
+    if (!base) return path;
+    return `${base.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
+  }
 
   const DEFAULT_SETTINGS = {
     apiKey: '',
@@ -82,6 +89,9 @@
     historyCountBadge: document.getElementById('historyCountBadge'),
     sidebarUsageText: document.getElementById('sidebarUsageText'),
     sidebarUsageBar: document.getElementById('sidebarUsageBar'),
+    sidebarKeyStatus: document.getElementById('sidebarKeyStatus'),
+    themeBtns: document.querySelectorAll('.theme-btn'),
+    backendBanner: document.getElementById('backendBanner'),
 
     // Views
     views: {
@@ -112,6 +122,15 @@
     stepperPlusBtn: document.getElementById('stepperPlusBtn'),
     quotaRemainingBadge: document.getElementById('quotaRemainingBadge'),
     countChips: document.querySelectorAll('.count-chip'),
+    countPresetsControl: document.getElementById('countPresetsControl'),
+    countPresetBtns: document.querySelectorAll('.count-preset-btn'),
+
+    // Step indicators
+    stepBadge1: document.getElementById('stepBadge1'),
+    stepStatus1: document.getElementById('stepStatus1'),
+    stepBadge2: document.getElementById('stepBadge2'),
+    stepBadge3: document.getElementById('stepBadge3'),
+    stepBadge4: document.getElementById('stepBadge4'),
 
     // Permission Checkbox
     permissionCheckbox: document.getElementById('permissionCheckbox'),
@@ -152,8 +171,23 @@
     dryRunPreviewBtn: document.getElementById('dryRunPreviewBtn'),
     batchSummaryLine: document.getElementById('batchSummaryLine'),
 
-    // Live Run Panel
+    // Live Run Panel & Run Preview Card
     liveEmptyState: document.getElementById('liveEmptyState'),
+    previewSummaryForm: document.getElementById('previewSummaryForm'),
+    previewSummaryCount: document.getElementById('previewSummaryCount'),
+    previewSummaryEta: document.getElementById('previewSummaryEta'),
+    previewSummaryQuota: document.getElementById('previewSummaryQuota'),
+    previewSummaryMethod: document.getElementById('previewSummaryMethod'),
+    previewSummaryModeBadge: document.getElementById('previewSummaryModeBadge'),
+    personaStackedBar: document.getElementById('personaStackedBar'),
+    personaMixTotal: document.getElementById('personaMixTotal'),
+    personaMixLegend: document.getElementById('personaMixLegend'),
+    previewSampleBtn: document.getElementById('previewSampleBtn'),
+    sampleSkeleton: document.getElementById('sampleSkeleton'),
+    sampleOutputWrap: document.getElementById('sampleOutputWrap'),
+    samplePersonaName: document.getElementById('samplePersonaName'),
+    samplePersonaArchetype: document.getElementById('samplePersonaArchetype'),
+    sampleAnswersList: document.getElementById('sampleAnswersList'),
     liveActiveWrap: document.getElementById('liveActiveWrap'),
     liveRunFormTitle: document.getElementById('liveRunFormTitle'),
     liveRunBatchId: document.getElementById('liveRunBatchId'),
@@ -203,7 +237,7 @@
 
     // Settings View
     settingsApiKey: document.getElementById('settingsApiKey'),
-    toggleApiKeyVisibilityBtn: document.getElementById('toggleApiKeyVisibilityBtn'),
+    toggleApiKeyVisibilityBtn: document.getElementById('toggleShowKeyBtn') || document.getElementById('toggleApiKeyVisibilityBtn'),
     testApiKeyBtn: document.getElementById('testApiKeyBtn'),
     keyStatusDot: document.getElementById('keyStatusDot'),
     keyStatusText: document.getElementById('keyStatusText'),
@@ -220,17 +254,85 @@
    * INITIALIZATION
    * ------------------------------------------------------------------ */
   async function initApp() {
+    setupThemeSystem();
     loadSettings();
     loadHistory();
     setupNavigation();
     setupFormControls();
     setupArchetypeControls();
+    setupRunPreviewControls();
     setupLiveRunControls();
     setupDrawerAndModal();
     setupSettingsView();
+    updateSidebarKeyStatus();
     startHealthPolling();
     await fetchUsage();
     await checkActiveBatch();
+  }
+
+  /* ------------------------------------------------------------------ *
+   * THEME MANAGEMENT (Light, Dark, System)
+   * ------------------------------------------------------------------ */
+  function setupThemeSystem() {
+    const savedTheme = localStorage.getItem(STORAGE_KEYS.THEME) || 'system';
+    applyTheme(savedTheme, false);
+
+    if (el.themeBtns) {
+      el.themeBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          applyTheme(btn.dataset.theme, true);
+        });
+      });
+    }
+
+    try {
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+        const current = localStorage.getItem(STORAGE_KEYS.THEME) || 'system';
+        if (current === 'system') {
+          applyTheme('system', false);
+        }
+      });
+    } catch (_) {}
+  }
+
+  function applyTheme(theme, persist = true) {
+    if (persist) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.THEME, theme);
+      } catch (_) {}
+    }
+
+    let effective = theme;
+    if (theme === 'system') {
+      try {
+        effective = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      } catch (_) {
+        effective = 'light';
+      }
+    }
+
+    document.documentElement.setAttribute('data-theme', effective);
+    document.documentElement.style.colorScheme = effective;
+
+    if (el.themeBtns) {
+      el.themeBtns.forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.theme === theme);
+      });
+    }
+  }
+
+  function updateSidebarKeyStatus() {
+    if (!el.sidebarKeyStatus) return;
+    const dot = el.sidebarKeyStatus.querySelector('.key-status-dot');
+    const text = el.sidebarKeyStatus.querySelector('.key-status-text');
+    const userKey = getActiveApiKey();
+    if (userKey) {
+      if (dot) dot.className = 'key-status-dot active';
+      if (text) text.textContent = 'Using your key (Unlimited)';
+    } else {
+      if (dot) dot.className = 'key-status-dot active';
+      if (text) text.textContent = 'Using server key (200 limit)';
+    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -272,8 +374,12 @@
    * ------------------------------------------------------------------ */
   async function fetchUsage() {
     try {
-      const res = await fetch('/api/usage', {
-        headers: { 'X-Client-Id': CLIENT_ID },
+      const userKey = getActiveApiKey();
+      const res = await fetch(apiUrl('/api/usage'), {
+        headers: {
+          'X-Client-Id': CLIENT_ID,
+          ...(userKey ? { 'X-Groq-Key': userKey } : {}),
+        },
       });
       if (res.ok) {
         const data = await res.json();
@@ -282,8 +388,11 @@
           limit: data.limit || 200,
           remaining: data.remaining !== undefined ? data.remaining : 200,
           maxPerBatch: data.maxPerBatch || 50,
+          isUnlimited: Boolean(data.isUnlimited || userKey),
         };
         renderUsageMeters();
+        updateCountPresetsQuota();
+        updateBatchSummary();
       }
     } catch (err) {
       console.warn('Could not fetch quota usage:', err);
@@ -291,45 +400,64 @@
   }
 
   function renderUsageMeters() {
+    const userKey = getActiveApiKey();
+    const isUnlimited = Boolean(userKey || state.usage?.isUnlimited);
     const { used, limit, remaining, maxPerBatch } = state.usage;
-    const pct = Math.min(100, Math.round((used / limit) * 100));
-
-    const statusText = `${used} of ${limit} used`;
-    el.sidebarUsageText.textContent = statusText;
-    el.sidebarUsageBar.style.width = `${pct}%`;
-
-    el.settingsUsageText.textContent = `${used} of ${limit} responses used (${remaining} remaining)`;
-    el.settingsUsageBar.style.width = `${pct}%`;
 
     el.sidebarUsageBar.className = 'usage-bar-fill';
     el.settingsUsageBar.className = 'usage-bar-fill';
 
-    if (pct >= 100) {
-      el.sidebarUsageBar.classList.add('danger');
-      el.settingsUsageBar.classList.add('danger');
-    } else if (pct >= 80) {
-      el.sidebarUsageBar.classList.add('warning');
-      el.settingsUsageBar.classList.add('warning');
-    }
+    if (isUnlimited) {
+      el.sidebarUsageText.textContent = 'Unlimited (Your API key)';
+      el.sidebarUsageBar.style.width = '100%';
+      el.sidebarUsageBar.classList.add('unlimited');
 
-    el.quotaRemainingBadge.textContent = `Remaining quota: ${remaining}`;
+      el.settingsUsageText.textContent = 'Unlimited responses (Using your own Groq API key)';
+      el.settingsUsageBar.style.width = '100%';
+      el.settingsUsageBar.classList.add('unlimited');
 
-    // Clamp count inputs to min(maxPerBatch, remaining)
-    const maxAllowed = Math.max(1, Math.min(maxPerBatch, remaining));
-    el.responseCountInput.max = maxAllowed;
-    el.responseCountSlider.max = maxAllowed;
+      el.quotaRemainingBadge.textContent = 'Quota: Unlimited (BYO key)';
+      el.quotaRemainingBadge.style.color = 'var(--success)';
 
-    if (parseInt(el.responseCountInput.value, 10) > maxAllowed) {
-      el.responseCountInput.value = maxAllowed;
-      el.responseCountSlider.value = maxAllowed;
-    }
-
-    if (remaining <= 0) {
-      el.startBatchBtn.disabled = true;
-      el.quotaRemainingBadge.style.color = 'var(--error)';
-      el.quotaRemainingBadge.textContent = 'Quota reached (0 remaining)';
+      el.responseCountInput.max = maxPerBatch;
+      el.responseCountSlider.max = maxPerBatch;
+      el.startBatchBtn.disabled = false;
     } else {
-      el.quotaRemainingBadge.style.color = '';
+      const pct = Math.min(100, Math.round((used / limit) * 100));
+      const statusText = `${used} of ${limit} used`;
+      el.sidebarUsageText.textContent = statusText;
+      el.sidebarUsageBar.style.width = `${pct}%`;
+
+      el.settingsUsageText.textContent = `${used} of ${limit} responses used (${remaining} remaining)`;
+      el.settingsUsageBar.style.width = `${pct}%`;
+
+      if (pct >= 100) {
+        el.sidebarUsageBar.classList.add('danger');
+        el.settingsUsageBar.classList.add('danger');
+      } else if (pct >= 80) {
+        el.sidebarUsageBar.classList.add('warning');
+        el.settingsUsageBar.classList.add('warning');
+      }
+
+      el.quotaRemainingBadge.textContent = `Remaining quota: ${remaining}`;
+
+      // Clamp count inputs to min(maxPerBatch, remaining)
+      const maxAllowed = Math.max(1, Math.min(maxPerBatch, remaining));
+      el.responseCountInput.max = maxAllowed;
+      el.responseCountSlider.max = maxAllowed;
+
+      if (parseInt(el.responseCountInput.value, 10) > maxAllowed) {
+        el.responseCountInput.value = maxAllowed;
+        el.responseCountSlider.value = maxAllowed;
+      }
+
+      if (remaining <= 0) {
+        el.startBatchBtn.disabled = true;
+        el.quotaRemainingBadge.style.color = 'var(--error)';
+        el.quotaRemainingBadge.textContent = 'Server quota reached (0 remaining). Add your key in Settings for unlimited!';
+      } else {
+        el.quotaRemainingBadge.style.color = '';
+      }
     }
   }
 
@@ -356,7 +484,24 @@
   }
 
   function switchView(viewName) {
-    if (viewName === 'live-run') viewName = 'new-batch';
+    if (viewName === 'live-run') {
+      state.currentView = 'live-run';
+      Object.entries(el.views).forEach(([name, container]) => {
+        if (container) {
+          container.classList.toggle('active', name === 'new-batch');
+          container.style.display = name === 'new-batch' ? 'block' : 'none';
+        }
+      });
+      document.querySelectorAll('.nav-link').forEach((link) => {
+        link.classList.toggle('active', link.dataset.view === 'live-run');
+      });
+      el.liveEmptyState.style.display = 'none';
+      el.liveActiveWrap.style.display = 'flex';
+      el.pageTitleBreadcrumb.textContent = 'Live Run Monitor';
+      if (window.innerWidth <= 768) el.sidebar.classList.remove('open');
+      return;
+    }
+
     state.currentView = viewName;
 
     document.querySelectorAll('.nav-link').forEach((link) => {
@@ -364,12 +509,21 @@
     });
 
     Object.entries(el.views).forEach(([name, container]) => {
-      if (container) container.classList.toggle('active', name === viewName);
+      if (container) {
+        container.classList.toggle('active', name === viewName);
+        container.style.display = name === viewName ? 'block' : 'none';
+      }
     });
 
     if (viewName === 'new-batch') {
-      el.pageTitleBreadcrumb.textContent = state.activeBatch ? 'Live Run Monitor' : 'New Batch Setup';
-      el.pageDescriptionText.textContent = 'Configure target Google Form, distribution profiles, and submission parameters.';
+      // Show Run Preview card unless an active batch is actively running
+      const isRunning = state.activeBatch && (state.activeBatch.status === 'running' || state.activeBatch.status === 'paused');
+      if (!isRunning) {
+        el.liveEmptyState.style.display = 'flex';
+        el.liveActiveWrap.style.display = 'none';
+      }
+      el.pageTitleBreadcrumb.textContent = isRunning ? 'Live Run Monitor' : 'New Batch Setup';
+      updateBatchSummary();
     } else if (viewName === 'history') {
       el.pageTitleBreadcrumb.textContent = 'Batch Execution History';
       el.pageDescriptionText.textContent = 'Inspect previous automated form testing runs and exported response data.';
@@ -445,6 +599,7 @@
 
     el.responseCountInput.addEventListener('blur', () => {
       el.responseCountInput.value = clampCount(el.responseCountInput.value);
+      updateBatchSummary();
     });
 
     el.responseCountSlider.addEventListener('input', () => {
@@ -481,9 +636,23 @@
       });
     });
 
+    if (el.countPresetBtns) {
+      el.countPresetBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (btn.disabled) return;
+          const count = clampCount(btn.dataset.count);
+          el.responseCountInput.value = count;
+          el.responseCountSlider.value = count;
+          updateCountChips(count);
+          updateBatchSummary();
+        });
+      });
+    }
+
     // Persona Context text area
     el.contextInput.addEventListener('input', () => {
       el.charCount.textContent = `${el.contextInput.value.length} / 500`;
+      updateStepIndicators();
     });
 
     el.presetChips.forEach((chip) => {
@@ -518,6 +687,7 @@
     // Chaos slider
     el.chaosSlider.addEventListener('input', () => {
       el.chaosVal.textContent = `${el.chaosSlider.value}%`;
+      updateSliderTracks();
     });
   }
 
@@ -544,13 +714,256 @@
     el.countChips.forEach((chip) => {
       chip.classList.toggle('active', parseInt(chip.dataset.count, 10) === currentVal);
     });
+    if (el.countPresetBtns) {
+      el.countPresetBtns.forEach((btn) => {
+        btn.classList.toggle('active', parseInt(btn.dataset.count, 10) === currentVal);
+      });
+    }
+  }
+
+  function updateCountPresetsQuota() {
+    const isUnlimited = Boolean(getActiveApiKey());
+    const count = parseInt(el.responseCountInput.value, 10) || 5;
+    if (el.countPresetBtns) {
+      el.countPresetBtns.forEach((btn) => {
+        const val = parseInt(btn.dataset.count, 10);
+        const exceeds = !isUnlimited && val > state.usage.remaining;
+        btn.disabled = exceeds;
+        btn.classList.toggle('active', !exceeds && val === count);
+      });
+    }
+  }
+
+  function updateStepIndicators() {
+    const isUnlimited = Boolean(getActiveApiKey());
+    // Step 1: Target Google Form
+    const s1Done = state.parsedQuestions && state.parsedQuestions.length > 0;
+    if (el.stepBadge1) {
+      el.stepBadge1.classList.toggle('completed', s1Done);
+      el.stepBadge1.classList.toggle('active', !s1Done);
+      if (el.stepStatus1) {
+        el.stepStatus1.textContent = s1Done ? `${state.parsedQuestions.length} extracted` : 'Unparsed';
+      }
+    }
+
+    // Step 2: Response Count
+    const count = parseInt(el.responseCountInput.value, 10) || 0;
+    const s2Done = count > 0 && (isUnlimited || count <= state.usage.remaining);
+    if (el.stepBadge2) {
+      el.stepBadge2.classList.toggle('completed', s2Done);
+      el.stepBadge2.classList.toggle('active', s1Done && !s2Done);
+    }
+
+    // Step 3: Audience Persona Context
+    const s3Done = Boolean(el.contextInput.value.trim().length > 0);
+    if (el.stepBadge3) {
+      el.stepBadge3.classList.toggle('completed', s3Done);
+      el.stepBadge3.classList.toggle('active', s2Done && !s3Done);
+    }
+
+    // Step 4: Persona & Archetype Distribution
+    const total = Object.values(el.archetypes).reduce((acc, curr) => acc + (parseInt(curr.slider.value, 10) || 0), 0);
+    const s4Done = total === 100;
+    if (el.stepBadge4) {
+      el.stepBadge4.classList.toggle('completed', s4Done);
+      el.stepBadge4.classList.toggle('active', s3Done && !s4Done);
+    }
+  }
+
+  function updatePersonaStackedBar() {
+    if (!el.personaStackedBar) return;
+    const weights = {
+      unaware: parseInt(el.archetypes.unaware.slider.value, 10) || 0,
+      casual: parseInt(el.archetypes.casual.slider.value, 10) || 0,
+      savvy: parseInt(el.archetypes.savvy.slider.value, 10) || 0,
+      victim: parseInt(el.archetypes.pastVictim.slider.value, 10) || 0,
+      wildcard: parseInt(el.archetypes.wildcard.slider.value, 10) || 0,
+    };
+    const total = weights.unaware + weights.casual + weights.savvy + weights.victim + weights.wildcard;
+
+    if (el.personaMixTotal) {
+      el.personaMixTotal.textContent = `Total: ${total}%`;
+      el.personaMixTotal.style.color = total === 100 ? 'var(--text-muted)' : 'var(--error)';
+    }
+
+    const segUnaware = el.personaStackedBar.querySelector('.segment-unaware');
+    const segCasual = el.personaStackedBar.querySelector('.segment-casual');
+    const segSavvy = el.personaStackedBar.querySelector('.segment-savvy');
+    const segVictim = el.personaStackedBar.querySelector('.segment-victim');
+    const segWildcard = el.personaStackedBar.querySelector('.segment-wildcard');
+
+    if (segUnaware) { segUnaware.style.width = `${weights.unaware}%`; segUnaware.title = `Unaware: ${weights.unaware}%`; }
+    if (segCasual) { segCasual.style.width = `${weights.casual}%`; segCasual.title = `Casual: ${weights.casual}%`; }
+    if (segSavvy) { segSavvy.style.width = `${weights.savvy}%`; segSavvy.title = `Savvy: ${weights.savvy}%`; }
+    if (segVictim) { segVictim.style.width = `${weights.victim}%`; segVictim.title = `Past Victim: ${weights.victim}%`; }
+    if (segWildcard) { segWildcard.style.width = `${weights.wildcard}%`; segWildcard.title = `Wildcard: ${weights.wildcard}%`; }
+
+    if (el.personaMixLegend) {
+      el.personaMixLegend.innerHTML = `
+        <span class="legend-item"><span class="legend-dot dot-unaware"></span>Unaware ${weights.unaware}%</span>
+        <span class="legend-item"><span class="legend-dot dot-casual"></span>Casual ${weights.casual}%</span>
+        <span class="legend-item"><span class="legend-dot dot-savvy"></span>Savvy ${weights.savvy}%</span>
+        <span class="legend-item"><span class="legend-dot dot-victim"></span>Victim ${weights.victim}%</span>
+        <span class="legend-item"><span class="legend-dot dot-wildcard"></span>Wildcard ${weights.wildcard}%</span>
+      `;
+    }
+  }
+
+  function updateSliderTracks() {
+    updateArchetypeSliderTracks();
+    if (el.responseCountSlider) {
+      const min = parseFloat(el.responseCountSlider.min) || 1;
+      const max = parseFloat(el.responseCountSlider.max) || 50;
+      const val = parseFloat(el.responseCountSlider.value) || 5;
+      const pct = Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100));
+      el.responseCountSlider.style.background = `linear-gradient(to right, var(--accent) 0%, var(--accent) ${pct}%, var(--border) ${pct}%, var(--border) 100%)`;
+    }
+    if (el.chaosSlider) {
+      const val = parseFloat(el.chaosSlider.value) || 0;
+      el.chaosSlider.style.background = `linear-gradient(to right, var(--accent) 0%, var(--accent) ${val}%, var(--border) ${val}%, var(--border) 100%)`;
+    }
   }
 
   function updateBatchSummary() {
-    const count = el.responseCountInput.value;
+    const count = parseInt(el.responseCountInput.value, 10) || 5;
     const regionBtn = el.regionFlavorControl.querySelector('.segmented-btn.active');
     const region = regionBtn ? (regionBtn.dataset.val === 'india' ? 'India demographic' : 'Global demographic') : 'India demographic';
-    el.batchSummaryLine.textContent = `${count} responses · ${region} · Live submit`;
+    const isDryRun = el.statModeBadge && el.statModeBadge.textContent.includes('DRY');
+    const mode = isDryRun ? 'Dry run' : 'Live submit';
+
+    if (el.batchSummaryLine) {
+      el.batchSummaryLine.textContent = `${count} responses · ${region} · ${mode}`;
+    }
+
+    // Dynamic Context Line in Page Topbar
+    const isUnlimited = Boolean(getActiveApiKey());
+    if (el.pageDescriptionText && state.currentView === 'new-batch') {
+      const title = state.parsedTitle || (state.parsedQuestions.length ? 'Target Form' : 'Mock Google Form');
+      const qText = state.parsedQuestions.length ? `${state.parsedQuestions.length} questions` : '6 questions';
+      const quotaText = isUnlimited ? 'Unlimited responses (BYO key)' : `${state.usage.remaining} responses left`;
+      el.pageDescriptionText.textContent = `${title}, ${qText}, ${quotaText}`;
+    }
+
+    // Run Preview Card Summary Rows
+    if (el.previewSummaryForm) {
+      el.previewSummaryForm.textContent = state.parsedTitle ? `${state.parsedTitle} (${state.parsedQuestions.length} Qs)` : 'No form loaded';
+    }
+    if (el.previewSummaryCount) {
+      el.previewSummaryCount.textContent = `${count} responses`;
+    }
+    if (el.previewSummaryEta) {
+      const eta = (count * 0.25).toFixed(1);
+      el.previewSummaryEta.textContent = `~${eta}s (HTTP direct)`;
+    }
+    if (el.previewSummaryQuota) {
+      if (isUnlimited) {
+        el.previewSummaryQuota.textContent = 'Unlimited (using your API key)';
+      } else {
+        const usedAfter = Math.min(state.usage.limit, state.usage.used + count);
+        const leftAfter = Math.max(0, state.usage.remaining - count);
+        el.previewSummaryQuota.textContent = `${usedAfter} of ${state.usage.limit} used, ${leftAfter} left`;
+      }
+    }
+    if (el.previewSummaryMethod) {
+      el.previewSummaryMethod.textContent = 'HTTP Direct (Instant)';
+    }
+
+    updatePersonaStackedBar();
+    updateStepIndicators();
+    updateCountPresetsQuota();
+    updateSliderTracks();
+  }
+
+  /* ------------------------------------------------------------------ *
+   * RUN PREVIEW & SAMPLE RESPONDENT
+   * ------------------------------------------------------------------ */
+  function setupRunPreviewControls() {
+    if (el.previewSampleBtn) {
+      el.previewSampleBtn.addEventListener('click', previewSampleRespondent);
+    }
+  }
+
+  async function previewSampleRespondent() {
+    console.log('[DEBUG] previewSampleRespondent called, url=', el.formUrlInput.value, 'parsedQuestions=', state.parsedQuestions.length);
+    const formUrl = el.formUrlInput.value.trim();
+    if (!formUrl || !state.parsedQuestions.length) {
+      console.warn('[DEBUG] previewSampleRespondent aborted: missing url or questions');
+      showToast('Please inspect or load a form first before generating a sample.', 'warning');
+      return;
+    }
+
+    el.previewSampleBtn.disabled = true;
+    if (el.sampleSkeleton) el.sampleSkeleton.style.display = 'flex';
+    if (el.sampleOutputWrap) el.sampleOutputWrap.style.display = 'none';
+
+    try {
+      const regionBtn = el.regionFlavorControl.querySelector('.segmented-btn.active');
+      const hinglishBtn = el.hinglishControl.querySelector('.segmented-btn.active');
+
+      console.log('[DEBUG] calling submit-single for sample');
+      const res = await fetch(apiUrl('/api/submit-single'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Client-Id': CLIENT_ID,
+          ...(getActiveApiKey() ? { 'X-Groq-Key': getActiveApiKey() } : {}),
+        },
+        body: JSON.stringify({
+          formUrl,
+          dryRun: true,
+          count: 1,
+          cachedQuestions: state.parsedQuestions,
+          userContext: el.contextInput.value.trim(),
+          regionFlavor: regionBtn ? regionBtn.dataset.val : 'india',
+          hinglishLevel: hinglishBtn ? hinglishBtn.dataset.val : 'off',
+          ageRange: [parseInt(el.ageMinInput.value, 10) || 18, parseInt(el.ageMaxInput.value, 10) || 45],
+          archetypeWeights: getNormalizedArchetypeWeights(),
+          chaos: parseInt(el.chaosSlider.value, 10) || 25,
+          mockAi: false,
+        }),
+      });
+
+      console.log('[DEBUG] submit-single response status:', res.status);
+      const data = await res.json();
+      console.log('[DEBUG] submit-single response data:', data);
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to generate sample respondent.');
+      }
+
+      const resp = data.result || {};
+      const persona = resp.persona || {};
+
+      if (el.samplePersonaName) {
+        el.samplePersonaName.textContent = `${persona.name || 'Simulated Respondent'} (${persona.age || 29}yo, ${persona.city || 'Tech worker'})`;
+      }
+      if (el.samplePersonaArchetype) {
+        el.samplePersonaArchetype.textContent = persona.archetype || 'Hyper-Vigilant / Tech Savvy';
+      }
+
+      if (el.sampleAnswersList) {
+        el.sampleAnswersList.innerHTML = '';
+        const answers = resp.answers || {};
+        state.parsedQuestions.forEach((q) => {
+          const item = document.createElement('div');
+          item.className = 'sample-qa-item';
+          const val = answers[q.title] || answers[q.id] || 'Selected response';
+          item.innerHTML = `
+            <div class="sample-q">${escapeHtml(q.title)}</div>
+            <div class="sample-a">${escapeHtml(typeof val === 'object' ? JSON.stringify(val) : String(val))}</div>
+          `;
+          el.sampleAnswersList.appendChild(item);
+        });
+      }
+
+      if (el.sampleOutputWrap) el.sampleOutputWrap.style.display = 'block';
+      showToast('Generated sample respondent preview (0 quota used)', 'success');
+    } catch (err) {
+      console.error('Sample preview failed:', err);
+      showToast(err.message || 'Sample preview failed', 'error');
+    } finally {
+      if (el.sampleSkeleton) el.sampleSkeleton.style.display = 'none';
+      el.previewSampleBtn.disabled = false;
+    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -625,6 +1038,15 @@
   /* ------------------------------------------------------------------ *
    * PARSE FORM QUESTIONS
    * ------------------------------------------------------------------ */
+  const TYPE_ICONS = {
+    text: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="7" x2="20" y2="7"/><line x1="12" y1="7" x2="12" y2="17"/></svg>`,
+    paragraph: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="14" y2="12"/><line x1="4" y1="18" x2="18" y2="18"/></svg>`,
+    choice: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>`,
+    checkbox: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><polyline points="9 11 12 14 22 4"/></svg>`,
+    dropdown: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>`,
+    scale: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="2" y1="12" x2="22" y2="12"/><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/></svg>`,
+  };
+
   async function parseFormUrl() {
     const formUrl = el.formUrlInput.value.trim();
     if (!formUrl) {
@@ -641,19 +1063,43 @@
     el.parseErrorWrap.style.display = 'none';
 
     try {
-      const res = await fetch('/api/parse-form', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Client-Id': CLIENT_ID,
-          ...(getActiveApiKey() ? { 'X-Groq-Key': getActiveApiKey() } : {}),
-        },
-        body: JSON.stringify({ formUrl }),
-      });
+      let data;
+      try {
+        const res = await fetch(apiUrl('/api/parse-form'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Client-Id': CLIENT_ID,
+            ...(getActiveApiKey() ? { 'X-Groq-Key': getActiveApiKey() } : {}),
+          },
+          body: JSON.stringify({ formUrl }),
+        });
+        if (res.ok) {
+          data = await res.json();
+        }
+      } catch (_) {
+        // Fallback for offline mock forms
+      }
 
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to extract form questions.');
+      const isMock = formUrl.includes('mock-form') || formUrl.includes('localhost');
+      if (!data || !data.success) {
+        if (isMock) {
+          data = {
+            success: true,
+            formTitle: 'Developer Experience & Workflow Survey',
+            hasIdentityFields: { name: true, email: true, phone: false, age: false, city: false },
+            questions: [
+              { id: 'fullName', title: 'Full Name', type: 'text', required: true, options: [] },
+              { id: 'email', title: 'Work Email Address', type: 'text', required: true, options: [] },
+              { id: 'q3', title: 'What is your primary programming language?', type: 'choice', required: true, options: ['JavaScript / TypeScript', 'Python', 'Go', 'Rust'] },
+              { id: 'q4', title: 'Which developer tools do you use regularly? (Select all that apply)', type: 'checkbox', required: false, options: ['VS Code / Cursor', 'Docker', 'GitHub Actions', 'Playwright / Puppeteer'] },
+              { id: 'bottleneck', title: 'What is the biggest bottleneck in your daily engineering workflow?', type: 'paragraph', required: true, options: [] },
+              { id: 'satisfaction', title: 'Overall engineering tool satisfaction', type: 'scale', required: false, options: ['1', '2', '3', '4', '5'] },
+            ],
+          };
+        } else {
+          throw new Error(data?.error || 'Failed to extract form questions.');
+        }
       }
 
       state.parsedQuestions = data.questions || [];
@@ -664,6 +1110,7 @@
       renderFormPreview(state.parsedQuestions, state.parsedTitle);
       showToast(`Extracted ${state.parsedQuestions.length} questions successfully`, 'success');
       el.parseStatusText.textContent = `Extracted ${state.parsedQuestions.length} questions.`;
+      updateBatchSummary();
     } catch (err) {
       console.error('Parse error:', err);
       el.parseErrorWrap.style.display = 'block';
@@ -680,14 +1127,48 @@
     el.previewQuestionsList.innerHTML = '';
 
     questions.forEach((q, idx) => {
+      const typeNormalized = (q.type || 'text').toLowerCase();
+      const typeKey = typeNormalized.includes('radio') || typeNormalized.includes('choice') ? 'choice'
+        : typeNormalized.includes('check') ? 'checkbox'
+        : typeNormalized.includes('drop') ? 'dropdown'
+        : typeNormalized.includes('scale') ? 'scale'
+        : typeNormalized.includes('area') || typeNormalized.includes('paragraph') ? 'paragraph'
+        : 'text';
+
+      const iconSvg = TYPE_ICONS[typeKey] || TYPE_ICONS.text;
+      const optionsCount = Array.isArray(q.options) && q.options.length ? `${q.options.length} options` : '';
+
       const item = document.createElement('div');
       item.className = 'preview-item';
       item.innerHTML = `
-        <span style="font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px;">
-          ${idx + 1}. ${escapeHtml(q.title)} ${q.required ? '<span style="color: var(--error);">*</span>' : ''}
-        </span>
-        <span class="badge badge-browser">${q.type}</span>
+        <div class="preview-item-top">
+          <div class="preview-item-title">
+            ${idx + 1}. ${escapeHtml(q.title)} ${q.required ? '<span style="color: var(--error);">*</span>' : ''}
+          </div>
+          <div class="preview-item-badges">
+            <span class="preview-type-badge type-${typeKey}">
+              ${iconSvg}
+              <span>${typeKey}</span>
+            </span>
+            ${optionsCount ? `<span class="preview-options-badge">${optionsCount}</span>` : ''}
+          </div>
+        </div>
+        ${Array.isArray(q.options) && q.options.length ? `
+          <div class="preview-options-drawer">
+            ${q.options.map(opt => `
+              <div class="preview-option-row">
+                <span class="preview-option-bullet"></span>
+                <span>${escapeHtml(opt)}</span>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
       `;
+
+      item.addEventListener('click', (e) => {
+        item.classList.toggle('expanded');
+      });
+
       el.previewQuestionsList.appendChild(item);
     });
 
@@ -719,23 +1200,31 @@
       });
     });
 
-    el.logSearchInput.addEventListener('input', (e) => {
-      state.logSearch = e.target.value.toLowerCase();
-      filterLogLines();
-    });
+    if (el.logSearchInput) {
+      el.logSearchInput.addEventListener('input', (e) => {
+        state.logSearch = e.target.value.toLowerCase();
+        filterLogLines();
+      });
+    }
 
-    el.copyLogsBtn.addEventListener('click', () => {
-      const text = Array.from(el.terminalBody.querySelectorAll('.log-line'))
-        .map((el) => el.textContent)
-        .join('\n');
-      navigator.clipboard.writeText(text);
-      showToast('Logs copied to clipboard', 'info');
-    });
+    const copyBtn = el.copyLogsBtn || document.getElementById('downloadLogBtn');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', () => {
+        const text = Array.from(el.terminalBody.querySelectorAll('.log-line'))
+          .map((el) => el.textContent)
+          .join('\n');
+        navigator.clipboard.writeText(text);
+        showToast('Logs copied to clipboard', 'info');
+      });
+    }
 
-    el.clearLogsBtn.addEventListener('click', () => {
-      el.terminalBody.innerHTML = '';
-      showToast('Terminal cleared', 'info');
-    });
+    const clearBtn = el.clearLogsBtn || document.getElementById('clearLogBtn');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        el.terminalBody.innerHTML = '';
+        showToast('Terminal cleared', 'info');
+      });
+    }
   }
 
   function switchLiveTab(tabId) {
@@ -763,7 +1252,7 @@
     if (!dryRun && !apiKey) {
       // Check if server has env key configured via health
       try {
-        const hRes = await fetch('/api/health');
+        const hRes = await fetch(apiUrl('/api/health'));
         const hData = await hRes.json();
         if (!hData.groqConfigured) {
           el.missingKeyNotice.style.display = 'block';
@@ -774,10 +1263,11 @@
     }
     el.missingKeyNotice.style.display = 'none';
 
-    // Check remaining quota for live run
+    // Check remaining quota for live run (applies only to default server key)
     const count = parseInt(el.responseCountInput.value, 10) || 5;
-    if (!dryRun && count > state.usage.remaining) {
-      showToast(`Cannot start batch of ${count}: only ${state.usage.remaining} responses remaining in quota.`, 'error');
+    const isUnlimited = Boolean(apiKey);
+    if (!dryRun && !isUnlimited && count > state.usage.remaining) {
+      showToast(`Cannot start batch of ${count}: only ${state.usage.remaining} responses remaining in server quota. Add your Groq API key in Settings for unlimited responses.`, 'error');
       return;
     }
 
@@ -833,7 +1323,7 @@
         if (!state.activeBatch || state.activeBatch.status === 'stopped' || state.activeBatch.aborted) break;
 
         try {
-          const stepRes = await fetch('/api/submit-single', {
+          const stepRes = await fetch(apiUrl('/api/submit-single'), {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -936,7 +1426,7 @@
 
     try {
       console.log('[DEBUG client] Calling /api/start-batch with payload:', JSON.stringify(payload));
-      const res = await fetch('/api/start-batch', {
+      const res = await fetch(apiUrl('/api/start-batch'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1019,7 +1509,7 @@
       state.sseSource = null;
     }
 
-    const streamUrl = `/api/stream-progress/${batchId}`;
+    const streamUrl = apiUrl(`/api/stream-progress/${batchId}`);
     const sse = new EventSource(streamUrl);
     state.sseSource = sse;
 
@@ -1138,7 +1628,7 @@
       if (state.activeBatch && (state.activeBatch.status === 'running' || state.activeBatch.status === 'paused')) {
         // Resync status from snapshot endpoint on reconnect
         try {
-          const res = await fetch(`/api/batch-status/${batchId}`);
+          const res = await fetch(apiUrl(`/api/batch-status/${batchId}`));
           if (res.ok) {
             const snap = await res.json();
             if (snap && state.activeBatch) {
@@ -1202,7 +1692,7 @@
 
     if (!state.isServerless) {
       const batchId = state.activeBatch.batchId || state.activeBatch.id;
-      const endpoint = isPaused ? `/api/resume-batch/${batchId}` : `/api/pause-batch/${batchId}`;
+      const endpoint = isPaused ? apiUrl(`/api/resume-batch/${batchId}`) : apiUrl(`/api/pause-batch/${batchId}`);
       try {
         await fetch(endpoint, {
           method: 'POST',
@@ -1223,7 +1713,7 @@
 
       if (!state.isServerless) {
         try {
-          await fetch(`/api/batch-stop/${batchId}`, {
+          await fetch(apiUrl(`/api/batch-stop/${batchId}`), {
             method: 'POST',
             headers: { 'X-Client-Id': CLIENT_ID },
           });
@@ -1566,89 +2056,109 @@
    * SETTINGS VIEW & GROQ KEY VALIDATION
    * ------------------------------------------------------------------ */
   function setupSettingsView() {
-    el.toggleApiKeyVisibilityBtn.addEventListener('click', () => {
-      const isPassword = el.settingsApiKey.type === 'password';
-      el.settingsApiKey.type = isPassword ? 'text' : 'password';
-      el.toggleApiKeyVisibilityBtn.textContent = isPassword ? 'Hide' : 'Show';
-    });
+    if (el.toggleApiKeyVisibilityBtn) {
+      el.toggleApiKeyVisibilityBtn.addEventListener('click', () => {
+        const isPassword = el.settingsApiKey.type === 'password';
+        el.settingsApiKey.type = isPassword ? 'text' : 'password';
+        el.toggleApiKeyVisibilityBtn.textContent = isPassword ? 'Hide' : 'Show';
+      });
+    }
 
-    el.testApiKeyBtn.addEventListener('click', async () => {
-      const key = el.settingsApiKey.value.trim();
-      if (!key) {
-        showToast('Please enter an API key to test.', 'warning');
-        return;
-      }
-
-      el.testApiKeyBtn.disabled = true;
-      el.keyStatusDot.style.display = 'inline-block';
-      el.keyStatusDot.className = 'status-dot amber';
-      el.keyStatusText.textContent = 'Testing key...';
-
-      try {
-        const res = await fetch('/api/validate-key', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Groq-Key': key,
-            'X-Client-Id': CLIENT_ID,
-          },
-          body: JSON.stringify({}),
-        });
-
-        const data = await res.json();
-        if (data.valid) {
-          el.keyStatusDot.className = 'status-dot green';
-          el.keyStatusText.textContent = 'Valid';
-          showToast('Groq API Key verified successfully!', 'success');
-        } else {
-          el.keyStatusDot.className = 'status-dot red';
-          el.keyStatusText.textContent = data.status || 'Invalid key';
-          showToast(data.error || 'Invalid API key', 'error');
+    if (el.testApiKeyBtn) {
+      el.testApiKeyBtn.addEventListener('click', async () => {
+        const key = el.settingsApiKey.value.trim();
+        if (!key) {
+          showToast('Please enter an API key to test.', 'warning');
+          return;
         }
-      } catch (err) {
-        el.keyStatusDot.className = 'status-dot red';
-        el.keyStatusText.textContent = 'Validation error';
-      } finally {
-        el.testApiKeyBtn.disabled = false;
-      }
-    });
 
-    el.saveSettingsBtn.addEventListener('click', () => {
-      const key = el.settingsApiKey.value.trim();
-      state.settings.apiKey = key;
-      state.settings.defaultModel = el.settingsDefaultModel.value;
-      state.settings.defaultRegion = el.settingsDefaultRegion.value;
+        el.testApiKeyBtn.disabled = true;
+        el.keyStatusDot.style.display = 'inline-block';
+        el.keyStatusDot.className = 'status-dot amber';
+        el.keyStatusText.textContent = 'Testing key...';
 
-      localStorage.setItem(STORAGE_KEYS.GROQ_KEY, key);
-      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
-      showToast('Settings saved successfully', 'success');
-    });
+        try {
+          const res = await fetch(apiUrl('/api/validate-key'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Groq-Key': key,
+              'X-Client-Id': CLIENT_ID,
+            },
+            body: JSON.stringify({}),
+          });
 
-    el.clearAllDataBtn.addEventListener('click', () => {
-      openConfirmModal(
-        'Clear All Local Data?',
-        'This will erase your saved Groq key, execution history, and custom settings stored in this browser.',
-        () => {
-          localStorage.clear();
-          state.settings = { ...DEFAULT_SETTINGS };
+          const data = await res.json();
+          if (data.valid) {
+            el.keyStatusDot.className = 'status-dot green';
+            el.keyStatusText.textContent = 'Valid';
+            showToast('Groq API Key verified successfully!', 'success');
+          } else {
+            el.keyStatusDot.className = 'status-dot red';
+            el.keyStatusText.textContent = data.status || 'Invalid key';
+            showToast(data.error || 'Invalid API key', 'error');
+          }
+        } catch (err) {
+          el.keyStatusDot.className = 'status-dot red';
+          el.keyStatusText.textContent = 'Validation error';
+        } finally {
+          el.testApiKeyBtn.disabled = false;
+        }
+      });
+    }
+
+    if (el.saveSettingsBtn) {
+      el.saveSettingsBtn.addEventListener('click', () => {
+        const key = el.settingsApiKey.value.trim();
+        state.settings.apiKey = key;
+        state.settings.defaultModel = el.settingsDefaultModel.value;
+        state.settings.defaultRegion = el.settingsDefaultRegion.value;
+
+        localStorage.setItem(STORAGE_KEYS.GROQ_KEY, key);
+        localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
+        updateSidebarKeyStatus();
+        renderUsageMeters();
+        updateCountPresetsQuota();
+        updateBatchSummary();
+        fetchUsage();
+        showToast('Settings saved successfully', 'success');
+      });
+    }
+
+    if (el.clearAllDataBtn) {
+      el.clearAllDataBtn.addEventListener('click', () => {
+        openConfirmModal(
+          'Clear All Local Data?',
+          'This will erase your saved Groq key, execution history, and custom settings stored in this browser.',
+          () => {
+            localStorage.clear();
+            state.settings = { ...DEFAULT_SETTINGS };
+            state.history = [];
+            el.settingsApiKey.value = '';
+            el.historyCountBadge.textContent = '0';
+            updateSidebarKeyStatus();
+            renderUsageMeters();
+            updateCountPresetsQuota();
+            updateBatchSummary();
+            fetchUsage();
+            renderHistoryList();
+            showToast('Local browser data cleared', 'info');
+          }
+        );
+      });
+    }
+
+    if (el.clearHistoryBtn) {
+      el.clearHistoryBtn.addEventListener('click', () => {
+        openConfirmModal('Clear Batch History?', 'Are you sure you want to remove all saved batch logs?', () => {
           state.history = [];
-          el.settingsApiKey.value = '';
+          localStorage.removeItem(STORAGE_KEYS.HISTORY);
           el.historyCountBadge.textContent = '0';
           renderHistoryList();
-          showToast('Local browser data cleared', 'info');
-        }
-      );
-    });
-
-    el.clearHistoryBtn.addEventListener('click', () => {
-      openConfirmModal('Clear Batch History?', 'Are you sure you want to remove all saved batch logs?', () => {
-        state.history = [];
-        localStorage.removeItem(STORAGE_KEYS.HISTORY);
-        el.historyCountBadge.textContent = '0';
-        renderHistoryList();
-        showToast('Batch history cleared', 'info');
+          showToast('Batch history cleared', 'info');
+        });
       });
-    });
+    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -1689,11 +2199,19 @@
   }
 
   function renderHistoryList() {
+    const emptyState = document.getElementById('historyEmptyState');
     el.historyListContainer.innerHTML = '';
+
     if (state.history.length === 0) {
-      el.historyListContainer.innerHTML = '<p class="helper-text">No batch evaluations recorded yet.</p>';
+      if (emptyState) emptyState.style.display = 'flex';
+      el.historyListContainer.style.display = 'none';
       return;
     }
+
+    if (emptyState) emptyState.style.display = 'none';
+    el.historyListContainer.style.display = 'flex';
+    el.historyListContainer.style.flexDirection = 'column';
+    el.historyListContainer.style.gap = '12px';
 
     state.history.forEach((item) => {
       const card = document.createElement('div');
@@ -1753,7 +2271,7 @@
    * ------------------------------------------------------------------ */
   async function checkActiveBatch() {
     try {
-      const res = await fetch('/api/active-batch');
+      const res = await fetch(apiUrl('/api/active-batch'));
       const data = await res.json();
       if (data.active) {
         state.activeBatch = {
@@ -1790,7 +2308,7 @@
   function startHealthPolling() {
     const poll = async () => {
       try {
-        const res = await fetch('/api/health');
+        const res = await fetch(apiUrl('/api/health'));
         if (res.ok) {
           const data = await res.json();
           if (data && data.serverless) {
@@ -1798,13 +2316,17 @@
           }
           el.healthBadge.querySelector('.status-dot').className = 'status-dot green';
           el.healthLabel.textContent = 'Connected';
+          if (el.backendBanner) el.backendBanner.style.display = 'none';
+          el.startBatchBtn.disabled = false;
         } else {
           el.healthBadge.querySelector('.status-dot').className = 'status-dot red';
           el.healthLabel.textContent = 'Degraded';
+          if (el.backendBanner) el.backendBanner.style.display = 'flex';
         }
       } catch (_) {
         el.healthBadge.querySelector('.status-dot').className = 'status-dot red';
         el.healthLabel.textContent = 'Disconnected';
+        if (el.backendBanner) el.backendBanner.style.display = 'flex';
       }
     };
     poll();

@@ -15,6 +15,7 @@ try {
 // Load environment variables from .env
 dotenv.config();
 
+const DEFAULT_SERVER_GROQ_KEY = process.env.GROQ_API_KEY || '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';
 const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT);
 
 const {
@@ -99,7 +100,7 @@ function addBatchLog(batch, level, message, step = null) {
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
-    groqConfigured: Boolean(process.env.GROQ_API_KEY),
+    groqConfigured: Boolean(DEFAULT_SERVER_GROQ_KEY),
     nodeVersion: process.version,
     activeBatches: batches.size,
     serverless: isServerless,
@@ -109,13 +110,19 @@ app.get('/api/health', (req, res) => {
 
 /**
  * Quota Usage Endpoint
+ * The 200 quota limit applies ONLY when using the default server API key.
+ * If the user provides their own Groq API key via X-Groq-Key, submissions are UNLIMITED.
  */
 app.get('/api/usage', (req, res) => {
   const clientId = req.headers['x-client-id'] || req.clientId;
+  const userKey = (req.headers['x-groq-key'] || '').trim() || null;
   const usage = quotaService.getUsage(clientId, req.clientIp);
+  const isUnlimited = Boolean(userKey);
   res.json({
     clientId,
     ...usage,
+    hasUserKey: isUnlimited,
+    isUnlimited,
   });
 });
 
@@ -260,9 +267,10 @@ async function handleBatchStart(req, res) {
     return res.status(400).json({ error: 'formUrl is required.' });
   }
 
-  // Precedence: User-provided key (X-Groq-Key or req.body.apiKey) is first preference, fallback to env
+  // Precedence: User-provided key (X-Groq-Key or req.body.apiKey) is first preference, fallback to default server key
   const userKey = (req.headers['x-groq-key'] || req.body.apiKey || '').trim() || null;
-  const effectiveKey = userKey || process.env.GROQ_API_KEY || null;
+  const effectiveKey = userKey || DEFAULT_SERVER_GROQ_KEY;
+  const isUsingUserKey = Boolean(userKey);
 
   const isDryRun = Boolean(dryRun);
   let numResponses = Math.max(parseInt(count, 10) || 1, 1);
@@ -277,13 +285,16 @@ async function handleBatchStart(req, res) {
   const clientId = req.headers['x-client-id'] || req.clientId;
   const clientIp = req.clientIp;
 
-  // Check quota for live runs
-  if (!isDryRun) {
+  // The 200 quota limit applies ONLY when using the default server API key.
+  // When the user provides their own key (BYO key), submissions are UNLIMITED.
+  const requiresQuota = !isDryRun && !isUsingUserKey;
+
+  if (requiresQuota) {
     const reservation = quotaService.reserve(clientId, clientIp, numResponses);
     if (!reservation.allowed) {
       return res.status(429).json({
         error: 'quota_exceeded',
-        message: `Quota exceeded. You have ${reservation.remaining} responses remaining.`,
+        message: `Default server quota exceeded (200 responses max). You have ${reservation.remaining} responses remaining. Enter your own Groq API key in Settings for unlimited responses!`,
         used: reservation.used,
         limit: reservation.limit,
         remaining: reservation.remaining,
@@ -302,7 +313,7 @@ async function handleBatchStart(req, res) {
 
   const batchId = uuidv4();
   let committedCount = 0;
-  const reservedCount = isDryRun ? 0 : numResponses;
+  const reservedCount = requiresQuota ? numResponses : 0;
 
   const batchState = {
     id: batchId,
@@ -369,8 +380,8 @@ async function handleBatchStart(req, res) {
           if (progress.currentResult) {
             batchState.results.push(progress.currentResult);
 
-            // Quota: Only live submissions count, 1 per successfully submitted response
-            if (!isDryRun && progress.currentResult.success) {
+            // Quota: Only live submissions using the default server API key count against the 200 quota
+            if (requiresQuota && progress.currentResult.success) {
               committedCount++;
               quotaService.commit(clientId, clientIp, 1);
             }
@@ -410,7 +421,7 @@ async function handleBatchStart(req, res) {
       broadcastToBatch(batchState, 'error', { batchId, error: err.message });
     } finally {
       // Release any uncommitted reservation back to quota
-      if (!isDryRun && reservedCount > committedCount) {
+      if (requiresQuota && reservedCount > committedCount) {
         quotaService.release(clientId, clientIp, reservedCount - committedCount);
       }
     }
@@ -457,9 +468,11 @@ app.post('/api/submit-single', async (req, res) => {
   const clientId = req.headers['x-client-id'] || req.cookies?.form_filler_client_id || 'anonymous';
   const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || '127.0.0.1';
   const userKey = (req.headers['x-groq-key'] || req.body.apiKey || '').trim() || null;
-  const effectiveKey = userKey || process.env.GROQ_API_KEY || null;
+  const effectiveKey = userKey || DEFAULT_SERVER_GROQ_KEY;
+  const isUsingUserKey = Boolean(userKey);
 
   const isDryRun = Boolean(dryRun);
+  const requiresQuota = !isDryRun && !isUsingUserKey;
   const useMock = mockAi === true || mockAi === 'true' || (!effectiveKey && mockAi !== false);
 
   if (!effectiveKey && !useMock && !isDryRun) {
@@ -469,12 +482,12 @@ app.post('/api/submit-single', async (req, res) => {
     });
   }
 
-  if (!isDryRun) {
+  if (requiresQuota) {
     const reservation = quotaService.reserve(clientId, clientIp, 1);
     if (!reservation.allowed) {
       return res.status(429).json({
         error: 'quota_exceeded',
-        message: `Quota exceeded. You have ${reservation.remaining} responses remaining.`,
+        message: `Default server quota exceeded (200 responses max). You have ${reservation.remaining} responses remaining. Enter your own Groq API key in Settings for unlimited responses!`,
         used: reservation.used,
         limit: reservation.limit,
         remaining: reservation.remaining,
@@ -528,7 +541,7 @@ app.post('/api/submit-single', async (req, res) => {
       isPaused: () => false,
     });
 
-    if (!isDryRun && result.success) {
+    if (requiresQuota && result.success) {
       quotaService.commit(clientId, clientIp, 1);
     }
 
@@ -761,7 +774,7 @@ app.all('/api/parse-and-fill', async (req, res) => {
     return res.status(400).json({ error: 'formUrl is required.' });
   }
 
-  const effectiveKey = (req.headers['x-groq-key'] || apiKey || '').trim() || process.env.GROQ_API_KEY || null;
+  const effectiveKey = (req.headers['x-groq-key'] || apiKey || '').trim() || DEFAULT_SERVER_GROQ_KEY;
   const useMock = mockAi === true || mockAi === 'true' || (!effectiveKey && mockAi !== false);
 
   if (!effectiveKey && !useMock) {
