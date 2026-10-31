@@ -61,6 +61,7 @@
     logFilter: 'all',
     logSearch: '',
     selectedResult: null,
+    isServerless: Boolean(window.location.hostname.includes('netlify.app') || window.location.hostname.includes('.functions.net')),
   };
 
   window.__formAutoState = state;
@@ -783,6 +784,123 @@
     executeBatchStart(dryRun);
   }
 
+  async function runClientOrchestratedBatch(dryRun, payload) {
+    const batchId = 'batch-' + (crypto?.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2));
+    showToast(`Batch #${batchId.slice(0, 8)} started (${dryRun ? 'Dry Run' : 'Live'})`, 'success');
+
+    state.activeBatch = {
+      batchId,
+      id: batchId,
+      formUrl: payload.formUrl,
+      formTitle: state.parsedTitle || 'Google Form Survey',
+      total: payload.count,
+      completed: 0,
+      failed: 0,
+      status: 'running',
+      paused: false,
+      dryRun,
+      startTime: Date.now(),
+      logs: [],
+      results: [],
+      options: payload,
+    };
+
+    el.liveEmptyState.style.display = 'none';
+    el.liveActiveWrap.style.display = 'flex';
+    el.liveActiveDot.style.display = 'inline-block';
+    el.statModeBadge.textContent = dryRun ? 'DRY RUN' : 'LIVE';
+    el.statModeBadge.className = dryRun ? 'badge badge-browser' : 'badge badge-http';
+
+    el.liveRunFormTitle.textContent = state.activeBatch.formTitle;
+    el.liveRunBatchId.textContent = `Batch ID: ${batchId.slice(0, 13)}...`;
+
+    el.pauseBatchBtn.disabled = false;
+    el.stopBatchBtn.disabled = false;
+    el.pauseBtnLabel.textContent = 'Pause';
+
+    resetLiveRunStats();
+    renderTableHeader();
+    startLiveTimer();
+
+    (async () => {
+      for (let i = 0; i < payload.count; i++) {
+        if (!state.activeBatch || state.activeBatch.status === 'stopped' || state.activeBatch.aborted) break;
+
+        while (state.activeBatch && (state.activeBatch.paused || state.activeBatch.status === 'paused')) {
+          await new Promise((r) => setTimeout(r, 200));
+          if (!state.activeBatch || state.activeBatch.status === 'stopped' || state.activeBatch.aborted) break;
+        }
+        if (!state.activeBatch || state.activeBatch.status === 'stopped' || state.activeBatch.aborted) break;
+
+        try {
+          const stepRes = await fetch('/api/submit-single', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Client-Id': CLIENT_ID,
+              ...(getActiveApiKey() ? { 'X-Groq-Key': getActiveApiKey() } : {}),
+            },
+            body: JSON.stringify({
+              ...payload,
+              iterationIndex: i,
+              total: payload.count,
+            }),
+          });
+
+          if (stepRes.status === 429) {
+            const qData = await stepRes.json();
+            showToast(`Quota exceeded: ${qData.message}`, 'error');
+            break;
+          }
+
+          const data = await stepRes.json();
+          if (data && data.logs) {
+            data.logs.forEach((log) => {
+              state.activeBatch.logs.push(log);
+              appendTerminalLogLine(log);
+            });
+          }
+
+          if (data && data.success && data.result) {
+            state.activeBatch.results.push(data.result);
+            appendResponseRow(data.result);
+            if (data.result.success) {
+              state.activeBatch.completed++;
+            } else {
+              state.activeBatch.failed++;
+            }
+          } else {
+            state.activeBatch.failed++;
+          }
+
+          updateProgressStats();
+          updateStatusIndicator();
+          renderDistributionStats();
+
+          if (data && data.usage) {
+            state.usage = data.usage;
+            renderUsageMeters();
+          }
+        } catch (err) {
+          if (state.activeBatch) {
+            state.activeBatch.failed++;
+            updateProgressStats();
+          }
+        }
+
+        if (state.activeBatch && i < payload.count - 1 && state.activeBatch.status === 'running') {
+          const delay = dryRun ? 150 : Math.floor(Math.random() * (payload.maxDelayMs - payload.minDelayMs) + payload.minDelayMs);
+          await new Promise((r) => setTimeout(r, Math.min(delay, 2000)));
+        }
+      }
+
+      if (state.activeBatch && state.activeBatch.status !== 'stopped') {
+        state.activeBatch.status = 'completed';
+        finishBatch('completed');
+      }
+    })();
+  }
+
   async function executeBatchStart(dryRun) {
     const formUrl = el.formUrlInput.value.trim();
     const count = parseInt(el.responseCountInput.value, 10) || 5;
@@ -808,6 +926,13 @@
 
     el.startBatchBtn.disabled = true;
     el.dryRunPreviewBtn.disabled = true;
+
+    if (state.isServerless) {
+      await runClientOrchestratedBatch(dryRun, payload);
+      el.startBatchBtn.disabled = false;
+      el.dryRunPreviewBtn.disabled = false;
+      return;
+    }
 
     try {
       console.log('[DEBUG client] Calling /api/start-batch with payload:', JSON.stringify(payload));
@@ -1069,24 +1194,21 @@
    * ------------------------------------------------------------------ */
   async function togglePauseBatch() {
     if (!state.activeBatch) return;
-    const batchId = state.activeBatch.batchId || state.activeBatch.id;
     const isPaused = state.activeBatch.paused;
-    const endpoint = isPaused ? `/api/resume-batch/${batchId}` : `/api/pause-batch/${batchId}`;
+    state.activeBatch.paused = !isPaused;
+    state.activeBatch.status = state.activeBatch.paused ? 'paused' : 'running';
+    updateStatusIndicator();
+    showToast(state.activeBatch.paused ? 'Batch paused' : 'Batch resumed', 'info');
 
-    try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'X-Client-Id': CLIENT_ID },
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        state.activeBatch.paused = !isPaused;
-        state.activeBatch.status = state.activeBatch.paused ? 'paused' : 'running';
-        updateStatusIndicator();
-        showToast(state.activeBatch.paused ? 'Batch paused' : 'Batch resumed', 'info');
-      }
-    } catch (err) {
-      showToast('Failed to toggle pause state', 'error');
+    if (!state.isServerless) {
+      const batchId = state.activeBatch.batchId || state.activeBatch.id;
+      const endpoint = isPaused ? `/api/resume-batch/${batchId}` : `/api/pause-batch/${batchId}`;
+      try {
+        await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'X-Client-Id': CLIENT_ID },
+        });
+      } catch (_) {}
     }
   }
 
@@ -1095,18 +1217,17 @@
     const batchId = state.activeBatch.batchId || state.activeBatch.id;
 
     openConfirmModal('Stop Batch?', 'Are you sure you want to stop the active batch? Remaining submissions will be aborted.', async () => {
-      try {
-        const res = await fetch(`/api/batch-stop/${batchId}`, {
-          method: 'POST',
-          headers: { 'X-Client-Id': CLIENT_ID },
-        });
-        const data = await res.json();
-        if (res.ok && data.success) {
-          state.activeBatch.status = 'stopped';
-          finishBatch('stopped');
-        }
-      } catch (err) {
-        showToast('Failed to stop batch', 'error');
+      state.activeBatch.status = 'stopped';
+      state.activeBatch.aborted = true;
+      finishBatch('stopped');
+
+      if (!state.isServerless) {
+        try {
+          await fetch(`/api/batch-stop/${batchId}`, {
+            method: 'POST',
+            headers: { 'X-Client-Id': CLIENT_ID },
+          });
+        } catch (_) {}
       }
     });
   }
@@ -1671,6 +1792,10 @@
       try {
         const res = await fetch('/api/health');
         if (res.ok) {
+          const data = await res.json();
+          if (data && data.serverless) {
+            state.isServerless = true;
+          }
           el.healthBadge.querySelector('.status-dot').className = 'status-dot green';
           el.healthLabel.textContent = 'Connected';
         } else {

@@ -1,0 +1,32 @@
+[build]
+  publish = "client"
+  functions = "netlify/functions"
+  command = "npm run build"
+
+[functions]
+  node_bundler = "esbuild"
+  external_node_modules = ["playwright", "playwright-core"]
+
+[build.environment]
+  NODE_VERSION = "20"
+  NETLIFY = "true"
+
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/api/:splat"
+  status = 200
+
+[[redirects]]
+  from = "/mock-form"
+  to = "/.netlify/functions/api/mock-form"
+  status = 200
+
+[[redirects]]
+  from = "/no-identity-form"
+  to = "/.netlify/functions/api/no-identity-form"
+  status = 200
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

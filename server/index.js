@@ -4,21 +4,40 @@ const path = require('path');
 const dotenv = require('dotenv');
 const { v4: uuidv4 } = require('uuid');
 const { Groq } = require('groq-sdk');
-const { chromium } = require('playwright');
+
+let chromium = null;
+try {
+  chromium = require('playwright').chromium;
+} catch (_) {
+  // Graceful fallback for serverless environments (Netlify) where Chromium is not available
+}
 
 // Load environment variables from .env
 dotenv.config();
+
+const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT);
 
 const {
   runFormAutomation,
   runBatchFormAutomation,
   extractFormQuestions,
+  extractFormQuestionsHttp,
+  executeSubmission,
 } = require('./services/formAutomation');
 const { detectIdentityFields } = require('./services/groqService');
 const quotaService = require('./services/quotaService');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+// Netlify path rewrite middleware (handles /.netlify/functions/api redirects)
+app.use((req, res, next) => {
+  if (req.url.startsWith('/.netlify/functions/api')) {
+    req.url = req.url.replace('/.netlify/functions/api', '/api');
+    if (req.url === '/api') req.url = '/';
+  }
+  next();
+});
 
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
@@ -83,6 +102,7 @@ app.get('/api/health', (req, res) => {
     groqConfigured: Boolean(process.env.GROQ_API_KEY),
     nodeVersion: process.version,
     activeBatches: batches.size,
+    serverless: isServerless,
     timestamp: new Date().toISOString(),
   });
 });
@@ -137,6 +157,31 @@ async function handleParseForm(req, res) {
     return res.status(400).json({ error: 'formUrl is required.' });
   }
 
+  // 1. Fast HTTP & Cheerio extraction (Netlify & Serverless compatible, <300ms)
+  try {
+    const httpParsed = await extractFormQuestionsHttp(formUrl);
+    if (httpParsed && httpParsed.questions && httpParsed.questions.length > 0) {
+      const hasIdentityFields = detectIdentityFields(httpParsed.questions);
+      return res.json({
+        success: true,
+        questionsCount: httpParsed.questions.length,
+        questions: httpParsed.questions,
+        hasIdentityFields,
+        formTitle: httpParsed.title || 'Google Form Survey',
+        method: 'HTTP',
+      });
+    }
+  } catch (httpErr) {
+    console.log('HTTP parse note:', httpErr.message, '- falling back to browser if available');
+  }
+
+  // 2. Playwright fallback if available
+  if (!chromium) {
+    return res.status(400).json({
+      error: 'Could not extract questions from form via HTTP, and browser automation is not supported in this serverless environment.',
+    });
+  }
+
   let browser;
   try {
     browser = await chromium.launch({
@@ -160,6 +205,7 @@ async function handleParseForm(req, res) {
       questions,
       hasIdentityFields,
       formTitle: formTitle || 'Google Form Survey',
+      method: 'Browser',
     });
   } catch (err) {
     console.error('Extraction error:', err);
@@ -382,6 +428,130 @@ async function handleBatchStart(req, res) {
 
 app.post('/api/batch-start', handleBatchStart);
 app.post('/api/start-batch', handleBatchStart);
+
+/**
+ * Endpoint: Submit a single response (used for client-orchestrated or serverless execution).
+ * Supports Netlify Functions without timeouts, lost SSE, or frozen background loops.
+ */
+app.post('/api/submit-single', async (req, res) => {
+  const {
+    formUrl,
+    iterationIndex = 0,
+    total = 1,
+    userContext = '',
+    mockAi = false,
+    dryRun = false,
+    model = null,
+    regionFlavor = 'india',
+    hinglishLevel = 'off',
+    ageRange = [18, 45],
+    archetypeWeights = null,
+    chaos = 25,
+    cachedQuestions = null,
+  } = req.body;
+
+  if (!formUrl) {
+    return res.status(400).json({ error: 'formUrl is required.' });
+  }
+
+  const clientId = req.headers['x-client-id'] || req.cookies?.form_filler_client_id || 'anonymous';
+  const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || '127.0.0.1';
+  const userKey = (req.headers['x-groq-key'] || req.body.apiKey || '').trim() || null;
+  const effectiveKey = userKey || process.env.GROQ_API_KEY || null;
+
+  const isDryRun = Boolean(dryRun);
+  const useMock = mockAi === true || mockAi === 'true' || (!effectiveKey && mockAi !== false);
+
+  if (!effectiveKey && !useMock && !isDryRun) {
+    return res.status(400).json({
+      error: 'no_api_key',
+      message: 'No Groq API key configured. Please set your key in Settings or add GROQ_API_KEY.',
+    });
+  }
+
+  if (!isDryRun) {
+    const reservation = quotaService.reserve(clientId, clientIp, 1);
+    if (!reservation.allowed) {
+      return res.status(429).json({
+        error: 'quota_exceeded',
+        message: `Quota exceeded. You have ${reservation.remaining} responses remaining.`,
+        used: reservation.used,
+        limit: reservation.limit,
+        remaining: reservation.remaining,
+      });
+    }
+  }
+
+  let questions = cachedQuestions;
+  if (!questions || questions.length === 0) {
+    try {
+      const parsed = await extractFormQuestionsHttp(formUrl);
+      questions = parsed.questions;
+    } catch (e) {
+      return res.status(400).json({ error: 'Could not extract questions from form.' });
+    }
+  }
+
+  const logs = [];
+  const onLog = (level, msg, step) => {
+    logs.push({
+      id: uuidv4(),
+      timestamp: new Date().toLocaleTimeString(),
+      level,
+      message: msg,
+      step,
+    });
+  };
+
+  try {
+    const result = await executeSubmission({
+      browser: null, // Direct HTTP submission or Dry-Run simulation
+      formUrl,
+      iterationIndex: parseInt(iterationIndex, 10) || 0,
+      total: parseInt(total, 10) || 1,
+      userContext,
+      apiKey: effectiveKey,
+      mockAi: useMock,
+      questionsCache: questions,
+      alreadyUsed: [],
+      dryRun: isDryRun,
+      model: model || process.env.GROQ_MODEL || null,
+      advanced: {
+        regionFlavor,
+        hinglishLevel,
+        ageRange,
+        archetypeWeights,
+        chaos: parseInt(chaos, 10) || 25,
+      },
+      onLog,
+      isAborted: () => false,
+      isPaused: () => false,
+    });
+
+    if (!isDryRun && result.success) {
+      quotaService.commit(clientId, clientIp, 1);
+    }
+
+    const currentUsage = quotaService.getUsage(clientId, clientIp);
+
+    return res.json({
+      success: true,
+      result,
+      logs,
+      usage: currentUsage,
+    });
+  } catch (err) {
+    console.error('submit-single error:', err);
+    if (!isDryRun) {
+      quotaService.release(clientId, clientIp, 1);
+    }
+    return res.status(500).json({
+      success: false,
+      error: err.message,
+      logs,
+    });
+  }
+});
 
 /**
  * SSE Endpoint: Stream real-time progress and logs for a batch.
@@ -680,8 +850,8 @@ app.use((req, res) => {
   res.sendFile(path.join(__dirname, '../client/index.html'));
 });
 
-// Start server
-if (process.env.NODE_ENV !== 'test') {
+// Start server (only when not in test or serverless environment)
+if (process.env.NODE_ENV !== 'test' && !isServerless) {
   app.listen(PORT, () => {
     console.log(`=======================================================`);
     console.log(`  AI Google Form Auto-Filler running at: http://localhost:${PORT}`);

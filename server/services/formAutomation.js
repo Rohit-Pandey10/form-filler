@@ -1,4 +1,11 @@
-const { chromium } = require('playwright');
+let chromium = null;
+try {
+  chromium = require('playwright').chromium;
+} catch (_) {
+  // Graceful fallback for serverless environments (Netlify) where Chromium is not available
+}
+
+const cheerio = require('cheerio');
 const {
   generateFormResponses,
   generateMockResponses,
@@ -50,6 +57,159 @@ async function humanType(page, locator, text, onLog = () => {}) {
     }
   }
   await sleep(randomDelay(150, 300));
+}
+
+/**
+ * Extract question items from a Google Form or standard HTML form using pure HTTP and Cheerio.
+ * No browser binary or Playwright required; runs fast and works in serverless environments (Netlify).
+ *
+ * @param {string} formUrl
+ * @param {string} [htmlOverride]
+ * @returns {Promise<{ title: string, questions: Array }>}
+ */
+async function extractFormQuestionsHttp(formUrl, htmlOverride = null) {
+  let html = htmlOverride;
+  if (!html) {
+    const res = await fetch(formUrl, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} when fetching form`);
+    }
+    html = await res.text();
+  }
+
+  // 1. Google Forms FB_PUBLIC_LOAD_DATA_
+  const fbMatch =
+    html.match(/FB_PUBLIC_LOAD_DATA_\s*=\s*(.*?);<\/script>/s) ||
+    html.match(/FB_PUBLIC_LOAD_DATA_\s*=\s*(.*?);/s);
+  if (fbMatch) {
+    try {
+      const raw = JSON.parse(fbMatch[1]);
+      const formData = raw[1];
+      const formTitle = formData[8] || formData[0] || 'Google Form';
+      const rawQuestions = formData[1] || [];
+      const questions = [];
+
+      rawQuestions.forEach((q, idx) => {
+        const title = q[1];
+        const desc = q[2] || '';
+        const typeCode = q[3];
+        const sub = q[4] && q[4][0] ? q[4][0] : null;
+        const entryNum = sub ? sub[0] : null;
+        const entryId = entryNum ? 'entry.' + entryNum : null;
+        const required = sub ? sub[2] === 1 : false;
+        const rawOptions = sub && sub[1] ? sub[1].map((o) => o[0]) : [];
+
+        let type = 'text';
+        if (typeCode === 0) type = 'text';
+        else if (typeCode === 1) type = 'textarea';
+        else if (typeCode === 2) type = 'radio';
+        else if (typeCode === 3) type = 'dropdown';
+        else if (typeCode === 4) type = 'checkbox';
+        else if (typeCode === 5) type = 'scale';
+
+        questions.push({
+          id: 'q_' + idx,
+          index: idx,
+          title: (title || 'Question ' + (idx + 1)).trim(),
+          description: desc,
+          type,
+          required,
+          options: rawOptions,
+          entryId,
+        });
+      });
+
+      if (questions.length > 0) {
+        return { title: formTitle, questions };
+      }
+    } catch (_) {}
+  }
+
+  // 2. DOM-based extraction via Cheerio
+  const $ = cheerio.load(html);
+  let formTitle = $('h1, .header-title, title').first().text().trim() || 'Survey Form';
+  let items = $('div[role="listitem"], .Qr7Oae, .question-card, .form-group, fieldset').toArray();
+
+  if (items.length === 0) {
+    items = $('form > div, .card').toArray();
+  }
+
+  const questions = [];
+  items.forEach((el, idx) => {
+    const item = $(el);
+    const heading = item.find('div[role="heading"], .M7eMe, h2, h3, h4, label, legend, .question-title').first();
+    const headingClone = heading.clone();
+    headingClone.find('span[aria-label="Required question"], .v3YIBe, .required-star').remove();
+    const title = headingClone.text().trim();
+    if (!title || title.length < 2) return;
+
+    let type = 'text';
+    const options = [];
+    let required = item.find('.required-star, [aria-label*="Required"], span[aria-required="true"]').length > 0;
+    let entryId = null;
+
+    const input = item.find('input, textarea, select').first();
+    if (input.length) {
+      const name = input.attr('name') || '';
+      if (name.startsWith('entry.')) entryId = name;
+      const tag = input.prop('tagName').toLowerCase();
+      const inputType = (input.attr('type') || '').toLowerCase();
+
+      if (tag === 'textarea') type = 'textarea';
+      else if (tag === 'select') {
+        type = 'dropdown';
+        item.find('select option').each((_, opt) => {
+          const val = $(opt).text().trim();
+          if (val && !val.includes('Choose') && !val.includes('Select')) options.push(val);
+        });
+      } else if (inputType === 'radio') {
+        type = 'radio';
+        item.find('input[type="radio"]').each((_, r) => {
+          const parent = $(r).closest('label, div');
+          options.push(parent.text().trim());
+        });
+      } else if (inputType === 'checkbox') {
+        type = 'checkbox';
+        item.find('input[type="checkbox"]').each((_, c) => {
+          const parent = $(c).closest('label, div');
+          options.push(parent.text().trim());
+        });
+      }
+    } else {
+      if (item.find('[role="radiogroup"], [role="radio"]').length) {
+        type = 'radio';
+        item.find('[role="radio"]').each((_, r) => {
+          const optText = $(r).attr('aria-label') || $(r).text().trim();
+          if (optText) options.push(optText);
+        });
+      } else if (item.find('[role="checkbox"]').length) {
+        type = 'checkbox';
+        item.find('[role="checkbox"]').each((_, c) => {
+          const optText = $(c).attr('aria-label') || $(c).text().trim();
+          if (optText) options.push(optText);
+        });
+      }
+    }
+
+    questions.push({
+      id: 'q_' + idx,
+      index: idx,
+      title,
+      description: '',
+      type,
+      required,
+      options: [...new Set(options.filter(Boolean))],
+      entryId,
+    });
+  });
+
+  return { title: formTitle, questions };
 }
 
 /**
@@ -1022,6 +1182,7 @@ async function runBatchFormAutomation({
 
 module.exports = {
   extractFormQuestions,
+  extractFormQuestionsHttp,
   fillFormQuestions,
   submitForm,
   createIsolatedContext,

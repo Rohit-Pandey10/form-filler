@@ -1,7 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const DATA_DIR = path.join(__dirname, '../../data');
+const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT);
+const DATA_DIR = isServerless ? path.join('/tmp', 'form-filler-data') : path.join(__dirname, '../../data');
 const USAGE_FILE = path.join(DATA_DIR, 'usage.json');
 
 const QUOTA_PER_USER = parseInt(process.env.QUOTA_PER_USER, 10) || 200;
@@ -161,3 +162,4 @@ module.exports = {
   MAX_PER_BATCH,
   QUOTA_PERIOD,
 };
+

@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mock Google Form - Product Feedback</title>
+  <style>
+    body {
+      background-color: #f0ebf8;
+      font-family: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      margin: 0;
+      padding: 40px 16px;
+      display: flex;
+      justify-content: center;
+    }
+    .form-container {
+      max-width: 680px;
+      width: 100%;
+    }
+    .header-card {
+      background: white;
+      border-radius: 8px;
+      border-top: 10px solid #673ab7;
+      padding: 24px;
+      margin-bottom: 14px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+    }
+    .header-title {
+      font-size: 28px;
+      font-weight: 500;
+      margin: 0 0 8px 0;
+      color: #202124;
+    }
+    .header-desc {
+      font-size: 14px;
+      color: #5f6368;
+      margin-bottom: 12px;
+    }
+    .required-notice {
+      color: #d93025;
+      font-size: 12px;
+    }
+    .question-card {
+      background: white;
+      border-radius: 8px;
+      padding: 22px 24px;
+      margin-bottom: 14px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+      border: 1px solid #dadce0;
+    }
+    .question-title {
+      font-size: 16px;
+      font-weight: 500;
+      color: #202124;
+      margin-bottom: 14px;
+    }
+    .required-star {
+      color: #d93025;
+      margin-left: 4px;
+    }
+    input[type="text"], textarea, select {
+      width: 100%;
+      border: none;
+      border-bottom: 1px solid #70757a;
+      outline: none;
+      font-size: 14px;
+      padding: 8px 0;
+      font-family: inherit;
+      background: transparent;
+      transition: border-color 0.2s;
+    }
+    input[type="text"]:focus, textarea:focus {
+      border-bottom: 2px solid #673ab7;
+    }
+    textarea {
+      resize: vertical;
+      min-height: 60px;
+    }
+    .radio-option, .checkbox-option {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .radio-circle, .checkbox-square {
+      width: 18px;
+      height: 18px;
+      border: 2px solid #5f6368;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s;
+    }
+    .radio-circle {
+      border-radius: 50%;
+    }
+    .radio-circle.checked {
+      border-color: #673ab7;
+      background: white;
+    }
+    .radio-circle.checked::after {
+      content: '';
+      width: 10px;
+      height: 10px;
+      background: #673ab7;
+      border-radius: 50%;
+    }
+    .checkbox-square {
+      border-radius: 2px;
+    }
+    .checkbox-square.checked {
+      background: #673ab7;
+      border-color: #673ab7;
+    }
+    .checkbox-square.checked::after {
+      content: '✓';
+      color: white;
+      font-size: 13px;
+      font-weight: bold;
+    }
+    .btn-submit {
+      background: #673ab7;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      padding: 10px 24px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-block;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+    }
+    .btn-submit:hover {
+      background: #5e35b1;
+    }
+    #confirmationView {
+      display: none;
+      background: white;
+      border-radius: 8px;
+      padding: 30px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+    }
+    .confirmation-title {
+      font-size: 24px;
+      font-weight: 500;
+      color: #202124;
+      margin-bottom: 12px;
+    }
+    .confirmation-message {
+      color: #5f6368;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+
+<div class="form-container">
+  <div id="formView">
+    <!-- Header Card -->
+    <div class="header-card">
+      <h1 class="header-title">Developer Experience & Workflow Survey</h1>
+      <div class="header-desc">Help us understand how engineers interact with modern tooling and AI code assistants.</div>
+      <div class="required-notice">* Indicates required question</div>
+    </div>
+
+    <!-- Question 1: Short text (Full Name) -->
+    <div role="listitem" class="question-card Qr7Oae">
+      <div role="heading" aria-level="3" class="question-title M7eMe">
+        Full Name <span class="required-star v3YIBe" aria-label="Required question">*</span>
+      </div>
+      <input type="text" jsname="YPqjbf" name="fullName" placeholder="Your answer" required />
+    </div>
+
+    <!-- Question 2: Short text (Email Address) -->
+    <div role="listitem" class="question-card Qr7Oae">
+      <div role="heading" aria-level="3" class="question-title M7eMe">
+        Work Email Address <span class="required-star v3YIBe" aria-label="Required question">*</span>
+      </div>
+      <input type="text" jsname="YPqjbf" name="email" placeholder="Your email address" required />
+    </div>
+
+    <!-- Question 3: Radio group (Primary Language) -->
+    <div role="listitem" class="question-card Qr7Oae">
+      <div role="heading" aria-level="3" class="question-title M7eMe">
+        What is your primary programming language? <span class="required-star v3YIBe" aria-label="Required question">*</span>
+      </div>
+      <div role="radiogroup" aria-label="What is your primary programming language?">
+        <label class="radio-option">
+          <div role="radio" aria-checked="false" aria-label="JavaScript / TypeScript" tabindex="0" class="radio-circle"></div>
+          <span class="aDTYNe">JavaScript / TypeScript</span>
+        </label>
+        <label class="radio-option">
+          <div role="radio" aria-checked="false" aria-label="Python" tabindex="0" class="radio-circle"></div>
+          <span class="aDTYNe">Python</span>
+        </label>
+        <label class="radio-option">
+          <div role="radio" aria-checked="false" aria-label="Go" tabindex="0" class="radio-circle"></div>
+          <span class="aDTYNe">Go</span>
+        </label>
+        <label class="radio-option">
+          <div role="radio" aria-checked="false" aria-label="Rust" tabindex="0" class="radio-circle"></div>
+          <span class="aDTYNe">Rust</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Question 4: Checkbox group (Tools used) -->
+    <div role="listitem" class="question-card Qr7Oae">
+      <div role="heading" aria-level="3" class="question-title M7eMe">
+        Which developer tools do you use regularly? (Select all that apply)
+      </div>
+      <div role="group" aria-label="Which developer tools do you use regularly?">
+        <label class="checkbox-option">
+          <div role="checkbox" aria-checked="false" aria-label="VS Code / Cursor" tabindex="0" class="checkbox-square"></div>
+          <span class="aDTYNe">VS Code / Cursor</span>
+        </label>
+        <label class="checkbox-option">
+          <div role="checkbox" aria-checked="false" aria-label="Docker" tabindex="0" class="checkbox-square"></div>
+          <span class="aDTYNe">Docker</span>
+        </label>
+        <label class="checkbox-option">
+          <div role="checkbox" aria-checked="false" aria-label="GitHub Actions" tabindex="0" class="checkbox-square"></div>
+          <span class="aDTYNe">GitHub Actions</span>
+        </label>
+        <label class="checkbox-option">
+          <div role="checkbox" aria-checked="false" aria-label="Playwright / Puppeteer" tabindex="0" class="checkbox-square"></div>
+          <span class="aDTYNe">Playwright / Puppeteer</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Question 5: Textarea (Feedback / Thoughts) -->
+    <div role="listitem" class="question-card Qr7Oae">
+      <div role="heading" aria-level="3" class="question-title M7eMe">
+        What is the biggest bottleneck in your daily engineering workflow? <span class="required-star v3YIBe" aria-label="Required question">*</span>
+      </div>
+      <textarea jsname="YPqjbf" name="bottleneck" placeholder="Your answer" rows="3" required></textarea>
+    </div>
+
+    <!-- Question 6: Dropdown / Select -->
+    <div role="listitem" class="question-card Qr7Oae">
+      <div role="heading" aria-level="3" class="question-title M7eMe">
+        How many years of professional coding experience do you have?
+      </div>
+      <select name="experience">
+        <option value="">Choose an option</option>
+        <option value="Less than 1 year">Less than 1 year</option>
+        <option value="1 - 3 years">1 - 3 years</option>
+        <option value="3 - 7 years">3 - 7 years</option>
+        <option value="7+ years">7+ years</option>
+      </select>
+    </div>
+
+    <!-- Submit Section -->
+    <div style="margin-top: 20px; display: flex; justify-content: space-between; align-items: center;">
+      <div role="button" id="submitBtn" class="btn-submit" tabindex="0">Submit</div>
+      <span style="font-size: 12px; color: #5f6368;">Never submit passwords through Google Forms.</span>
+    </div>
+  </div>
+
+  <!-- Submission Confirmation View -->
+  <div id="confirmationView">
+    <h2 class="confirmation-title freebirdFormviewerViewResponseConfirmationMessage">Your response has been recorded.</h2>
+    <p class="confirmation-message">Thank you for taking the time to share your engineering feedback.</p>
+    <a href="#" onclick="location.reload(); return false;" style="color: #673ab7; font-size: 13px; text-decoration: none;">Submit another response</a>
+  </div>
+</div>
+
+<script>
+  // Interactive click handlers for realistic mock behavior
+  document.querySelectorAll('.radio-option').forEach(option => {
+    option.addEventListener('click', () => {
+      const parent = option.closest('[role="radiogroup"]');
+      parent.querySelectorAll('[role="radio"]').forEach(r => {
+        r.classList.remove('checked');
+        r.setAttribute('aria-checked', 'false');
+      });
+      const radio = option.querySelector('[role="radio"]');
+      radio.classList.add('checked');
+      radio.setAttribute('aria-checked', 'true');
+    });
+  });
+
+  document.querySelectorAll('.checkbox-option').forEach(option => {
+    option.addEventListener('click', () => {
+      const checkbox = option.querySelector('[role="checkbox"]');
+      const isChecked = checkbox.getAttribute('aria-checked') === 'true';
+      if (isChecked) {
+        checkbox.classList.remove('checked');
+        checkbox.setAttribute('aria-checked', 'false');
+      } else {
+        checkbox.classList.add('checked');
+        checkbox.setAttribute('aria-checked', 'true');
+      }
+    });
+  });
+
+  document.getElementById('submitBtn').addEventListener('click', () => {
+    // Check required fields
+    const inputs = document.querySelectorAll('input[required], textarea[required]');
+    let hasEmpty = false;
+    inputs.forEach(input => {
+      if (!input.value.trim()) {
+        input.style.borderBottom = '2px solid #d93025';
+        hasEmpty = true;
+      } else {
+        input.style.borderBottom = '1px solid #70757a';
+      }
+    });
+
+    if (hasEmpty) {
+      alert('Please fill in all required fields.');
+      return;
+    }
+
+    // Show confirmation
+    document.getElementById('formView').style.display = 'none';
+    document.getElementById('confirmationView').style.display = 'block';
+  });
+</script>
+
+</body>
+</html>
+
