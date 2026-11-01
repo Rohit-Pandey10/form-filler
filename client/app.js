@@ -27,11 +27,16 @@
 
   const DEFAULT_SETTINGS = {
     apiKey: '',
-    defaultModel: 'openai/gpt-oss-20b',
+    defaultModel: 'llama-3.1-8b-instant',
     defaultRegion: 'india',
     defaultHinglish: 'off',
     defaultMinDelay: 3,
     defaultMaxDelay: 7,
+    mockMode: false,
+    typingMin: 30,
+    typingMax: 90,
+    isolatedContext: true,
+    clearCookies: false,
   };
 
   /* ------------------------------------------------------------------ *
@@ -96,6 +101,7 @@
     // Views
     views: {
       'new-batch': document.getElementById('view-new-batch'),
+      'live-run': document.getElementById('view-live-run'),
       'history': document.getElementById('view-history'),
       'settings': document.getElementById('view-settings'),
     },
@@ -193,6 +199,10 @@
     liveRunBatchId: document.getElementById('liveRunBatchId'),
     statModeBadge: document.getElementById('statModeBadge'),
     statProgressVal: document.getElementById('statProgressVal'),
+    statProgressPct: document.getElementById('statProgressPct'),
+    circularProgressRing: document.getElementById('circularProgressRing'),
+    metricCompletedCount: document.getElementById('metricCompletedCount'),
+    metricRemainingCount: document.getElementById('metricRemainingCount'),
     statElapsedVal: document.getElementById('statElapsedVal'),
     statEtaVal: document.getElementById('statEtaVal'),
     statFailuresVal: document.getElementById('statFailuresVal'),
@@ -202,6 +212,8 @@
     pauseBatchBtn: document.getElementById('pauseBatchBtn'),
     pauseBtnLabel: document.getElementById('pauseBtnLabel'),
     stopBatchBtn: document.getElementById('stopBatchBtn'),
+    liveIdleState: document.getElementById('liveIdleState'),
+    liveGoNewBatchBtn: document.getElementById('liveGoNewBatchBtn'),
 
     // Live Run Tabs
     tabBtns: document.querySelectorAll('.tab-btn'),
@@ -233,6 +245,7 @@
 
     // History View
     historyListContainer: document.getElementById('historyListContainer'),
+    historySearchInput: document.getElementById('historySearchInput'),
     clearHistoryBtn: document.getElementById('clearHistoryBtn'),
 
     // Settings View
@@ -243,6 +256,13 @@
     keyStatusText: document.getElementById('keyStatusText'),
     settingsDefaultModel: document.getElementById('settingsDefaultModel'),
     settingsDefaultRegion: document.getElementById('settingsDefaultRegion'),
+    mockModeToggle: document.getElementById('mockModeToggle'),
+    settingsTypingMin: document.getElementById('settingsTypingMin'),
+    settingsTypingMax: document.getElementById('settingsTypingMax'),
+    settingsDelayMin: document.getElementById('settingsDelayMin'),
+    settingsDelayMax: document.getElementById('settingsDelayMax'),
+    settingsIsolatedContext: document.getElementById('settingsIsolatedContext'),
+    settingsClearCookies: document.getElementById('settingsClearCookies'),
     settingsUsageText: document.getElementById('settingsUsageText'),
     settingsUsageBar: document.getElementById('settingsUsageBar'),
     saveSettingsBtn: document.getElementById('saveSettingsBtn'),
@@ -350,16 +370,23 @@
     const savedKey = localStorage.getItem(STORAGE_KEYS.GROQ_KEY);
     if (savedKey) {
       state.settings.apiKey = savedKey;
-      el.settingsApiKey.value = savedKey;
+      if (el.settingsApiKey) el.settingsApiKey.value = savedKey;
     }
 
-    el.settingsDefaultModel.value = state.settings.defaultModel || 'openai/gpt-oss-20b';
-    el.settingsDefaultRegion.value = state.settings.defaultRegion || 'india';
+    if (el.settingsDefaultModel) el.settingsDefaultModel.value = state.settings.defaultModel || 'llama-3.1-8b-instant';
+    if (el.settingsDefaultRegion) el.settingsDefaultRegion.value = state.settings.defaultRegion || 'india';
+    if (el.mockModeToggle) el.mockModeToggle.checked = Boolean(state.settings.mockMode);
+    if (el.settingsTypingMin) el.settingsTypingMin.value = state.settings.typingMin || 30;
+    if (el.settingsTypingMax) el.settingsTypingMax.value = state.settings.typingMax || 90;
+    if (el.settingsDelayMin) el.settingsDelayMin.value = state.settings.defaultMinDelay || 3;
+    if (el.settingsDelayMax) el.settingsDelayMax.value = state.settings.defaultMaxDelay || 7;
+    if (el.settingsIsolatedContext) el.settingsIsolatedContext.checked = state.settings.isolatedContext !== false;
+    if (el.settingsClearCookies) el.settingsClearCookies.checked = Boolean(state.settings.clearCookies);
 
     // Permission checkbox initialization
     const lastUrl = localStorage.getItem(STORAGE_KEYS.LAST_FORM_URL) || '';
-    if (lastUrl) el.formUrlInput.value = lastUrl;
-    el.permissionCheckbox.checked = localStorage.getItem(STORAGE_KEYS.PERMISSION) === 'true';
+    if (lastUrl && el.formUrlInput) el.formUrlInput.value = lastUrl;
+    if (el.permissionCheckbox) el.permissionCheckbox.checked = localStorage.getItem(STORAGE_KEYS.PERMISSION) === 'true';
 
     updateArchetypeSliderTracks();
     updateBatchSummary();
@@ -473,35 +500,34 @@
       });
     });
 
-    el.menuToggleBtn.addEventListener('click', () => {
-      el.sidebar.classList.toggle('open');
-    });
+    if (el.menuToggleBtn) {
+      el.menuToggleBtn.addEventListener('click', () => {
+        el.sidebar.classList.toggle('open');
+      });
+    }
 
-    el.linkToSettingsFromNotice.addEventListener('click', (e) => {
-      e.preventDefault();
-      switchView('settings');
-    });
+    if (el.linkToSettingsFromNotice) {
+      el.linkToSettingsFromNotice.addEventListener('click', (e) => {
+        e.preventDefault();
+        switchView('settings');
+      });
+    }
+
+    if (el.liveGoNewBatchBtn) {
+      el.liveGoNewBatchBtn.addEventListener('click', () => switchView('new-batch'));
+    }
+
+    const histBtn = document.getElementById('historyStartBtn');
+    if (histBtn) {
+      histBtn.addEventListener('click', () => switchView('new-batch'));
+    }
+
+    if (el.historySearchInput) {
+      el.historySearchInput.addEventListener('input', () => renderHistoryList());
+    }
   }
 
   function switchView(viewName) {
-    if (viewName === 'live-run') {
-      state.currentView = 'live-run';
-      Object.entries(el.views).forEach(([name, container]) => {
-        if (container) {
-          container.classList.toggle('active', name === 'new-batch');
-          container.style.display = name === 'new-batch' ? 'block' : 'none';
-        }
-      });
-      document.querySelectorAll('.nav-link').forEach((link) => {
-        link.classList.toggle('active', link.dataset.view === 'live-run');
-      });
-      el.liveEmptyState.style.display = 'none';
-      el.liveActiveWrap.style.display = 'flex';
-      el.pageTitleBreadcrumb.textContent = 'Live Run Monitor';
-      if (window.innerWidth <= 768) el.sidebar.classList.remove('open');
-      return;
-    }
-
     state.currentView = viewName;
 
     document.querySelectorAll('.nav-link').forEach((link) => {
@@ -510,27 +536,42 @@
 
     Object.entries(el.views).forEach(([name, container]) => {
       if (container) {
-        container.classList.toggle('active', name === viewName);
-        container.style.display = name === viewName ? 'block' : 'none';
+        const isActive = name === viewName;
+        container.classList.toggle('active', isActive);
+        container.style.display = isActive ? 'block' : 'none';
       }
     });
 
     if (viewName === 'new-batch') {
-      // Show Run Preview card unless an active batch is actively running
-      const isRunning = state.activeBatch && (state.activeBatch.status === 'running' || state.activeBatch.status === 'paused');
-      if (!isRunning) {
-        el.liveEmptyState.style.display = 'flex';
-        el.liveActiveWrap.style.display = 'none';
-      }
-      el.pageTitleBreadcrumb.textContent = isRunning ? 'Live Run Monitor' : 'New Batch Setup';
+      const title = state.parsedTitle || (state.parsedQuestions.length ? 'Target Form' : 'Mock Google Form');
+      const qText = state.parsedQuestions.length ? `${state.parsedQuestions.length} questions` : '6 questions';
+      const quotaText = getActiveApiKey() ? 'Unlimited responses (BYO key)' : `${state.usage.remaining} responses left`;
+      el.pageTitleBreadcrumb.textContent = 'New Batch Setup';
+      el.pageDescriptionText.textContent = `${title}, ${qText}, ${quotaText}`;
+      if (el.liveEmptyState) el.liveEmptyState.style.display = 'block';
       updateBatchSummary();
+    } else if (viewName === 'live-run') {
+      el.pageTitleBreadcrumb.textContent = 'Live Run';
+      const hasBatch = state.activeBatch;
+      if (hasBatch) {
+        const id = (state.activeBatch.id || state.activeBatch.batchId || '').slice(0, 8);
+        const count = state.activeBatch.total || state.activeBatch.count || 5;
+        const startTimeStr = state.activeBatch.startTime ? new Date(state.activeBatch.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Just now';
+        el.pageDescriptionText.textContent = `Batch ID: ${id} · ${count} responses · Started ${startTimeStr}`;
+        if (el.liveActiveWrap) el.liveActiveWrap.style.display = 'block';
+        if (el.liveIdleState) el.liveIdleState.style.display = 'none';
+      } else {
+        el.pageDescriptionText.textContent = 'Real-time execution, logs, and live submission monitoring';
+        if (el.liveActiveWrap) el.liveActiveWrap.style.display = 'none';
+        if (el.liveIdleState) el.liveIdleState.style.display = 'flex';
+      }
     } else if (viewName === 'history') {
-      el.pageTitleBreadcrumb.textContent = 'Batch Execution History';
-      el.pageDescriptionText.textContent = 'Inspect previous automated form testing runs and exported response data.';
+      el.pageTitleBreadcrumb.textContent = 'History';
+      el.pageDescriptionText.textContent = 'All your form automation runs';
       renderHistoryList();
     } else if (viewName === 'settings') {
       el.pageTitleBreadcrumb.textContent = 'Settings';
-      el.pageDescriptionText.textContent = 'Manage your Groq API credentials, model preferences, and view account quota.';
+      el.pageDescriptionText.textContent = 'Configure your AI key, model and execution preferences';
     }
 
     if (window.innerWidth <= 768) {
@@ -1295,8 +1336,8 @@
       options: payload,
     };
 
-    el.liveEmptyState.style.display = 'none';
-    el.liveActiveWrap.style.display = 'flex';
+    // Show live run view
+    switchView('live-run');
     el.liveActiveDot.style.display = 'inline-block';
     el.statModeBadge.textContent = dryRun ? 'DRY RUN' : 'LIVE';
     el.statModeBadge.className = dryRun ? 'badge badge-browser' : 'badge badge-http';
@@ -1473,8 +1514,7 @@
       };
 
       // Show live run view
-      el.liveEmptyState.style.display = 'none';
-      el.liveActiveWrap.style.display = 'flex';
+      switchView('live-run');
       el.liveActiveDot.style.display = 'inline-block';
       el.statModeBadge.textContent = dryRun ? 'DRY RUN' : 'LIVE';
       el.statModeBadge.className = dryRun ? 'badge badge-browser' : 'badge badge-http';
@@ -1731,6 +1771,10 @@
     el.statEtaVal.textContent = '--:--';
     el.statFailuresVal.textContent = '0';
     el.liveProgressBar.style.width = '0%';
+    if (el.statProgressPct) el.statProgressPct.textContent = '0%';
+    if (el.circularProgressRing) el.circularProgressRing.style.strokeDashoffset = '213.6';
+    if (el.metricCompletedCount) el.metricCompletedCount.textContent = '0';
+    if (el.metricRemainingCount) el.metricRemainingCount.textContent = String(state.activeBatch.total);
     el.liveStatusLabel.textContent = 'Running';
     el.liveStatusDot.className = 'status-dot green';
     el.responsesTableBody.innerHTML = '';
@@ -1765,7 +1809,15 @@
 
     const pct = total > 0 ? Math.round((processed / total) * 100) : 0;
     el.liveProgressBar.style.width = `${pct}%`;
-    el.responsesTabCount.textContent = String(processed);
+    if (el.statProgressPct) el.statProgressPct.textContent = `${pct}%`;
+    if (el.circularProgressRing) {
+      const circumference = 213.6;
+      const offset = circumference - (pct / 100) * circumference;
+      el.circularProgressRing.style.strokeDashoffset = String(offset);
+    }
+    if (el.metricCompletedCount) el.metricCompletedCount.textContent = String(completed);
+    if (el.metricRemainingCount) el.metricRemainingCount.textContent = String(Math.max(0, total - processed));
+    if (el.responsesTabCount) el.responsesTabCount.textContent = String(processed);
   }
 
   function updateStatusIndicator() {
@@ -1990,10 +2042,43 @@
     div.className = 'log-line';
     div.dataset.level = log.level || 'info';
 
+    // Format timestamp cleanly as [HH:MM:SS]
+    let timeStr = log.timestamp || '';
+    if (!timeStr) {
+      const now = new Date();
+      timeStr = now.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    } else if (timeStr.includes('T')) {
+      try {
+        const d = new Date(timeStr);
+        timeStr = d.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      } catch (_) {}
+    }
+    if (!timeStr.startsWith('[')) timeStr = `[${timeStr}]`;
+
+    // Semantic event stream icons matching Design Spec Section 5.4 & mockup
+    let icon = '▶';
+    let iconClass = 'info';
+    const msg = log.message || '';
+    const level = log.level || 'info';
+
+    if (level === 'error' || msg.includes('fail') || msg.includes('Error') || msg.includes('abort')) {
+      icon = '✖';
+      iconClass = 'error';
+    } else if (level === 'warn' || msg.includes('warn') || msg.includes('Rate limit')) {
+      icon = '⚠';
+      iconClass = 'warn';
+    } else if (level === 'success' || msg.includes('success') || msg.includes('Completed') || msg.includes('parsed successfully')) {
+      icon = '✔';
+      iconClass = 'success';
+    } else {
+      icon = '▶';
+      iconClass = 'info';
+    }
+
     div.innerHTML = `
-      <span class="log-time">${escapeHtml(log.timestamp || '')}</span>
-      <span class="log-level ${log.level || 'info'}">[${(log.level || 'info').toUpperCase()}]</span>
-      <span class="log-msg">${escapeHtml(log.message || '')}</span>
+      <span class="log-time tabular">${escapeHtml(timeStr)}</span>
+      <span class="log-icon ${iconClass}">${icon}</span>
+      <span class="log-msg">${escapeHtml(msg)}</span>
     `;
 
     el.terminalBody.appendChild(div);
@@ -2112,7 +2197,14 @@
         const key = el.settingsApiKey.value.trim();
         state.settings.apiKey = key;
         state.settings.defaultModel = el.settingsDefaultModel.value;
-        state.settings.defaultRegion = el.settingsDefaultRegion.value;
+        state.settings.defaultRegion = el.settingsDefaultRegion ? el.settingsDefaultRegion.value : 'india';
+        state.settings.mockMode = Boolean(el.mockModeToggle?.checked);
+        state.settings.typingMin = parseInt(el.settingsTypingMin?.value, 10) || 30;
+        state.settings.typingMax = parseInt(el.settingsTypingMax?.value, 10) || 90;
+        state.settings.defaultMinDelay = parseInt(el.settingsDelayMin?.value, 10) || 3;
+        state.settings.defaultMaxDelay = parseInt(el.settingsDelayMax?.value, 10) || 7;
+        state.settings.isolatedContext = el.settingsIsolatedContext ? el.settingsIsolatedContext.checked : true;
+        state.settings.clearCookies = Boolean(el.settingsClearCookies?.checked);
 
         localStorage.setItem(STORAGE_KEYS.GROQ_KEY, key);
         localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
@@ -2202,6 +2294,17 @@
     const emptyState = document.getElementById('historyEmptyState');
     el.historyListContainer.innerHTML = '';
 
+    const query = el.historySearchInput ? el.historySearchInput.value.trim().toLowerCase() : '';
+    let filtered = state.history || [];
+    if (query) {
+      filtered = filtered.filter((item) => {
+        const idMatch = (item.batchId || '').toLowerCase().includes(query);
+        const urlMatch = (item.formUrl || '').toLowerCase().includes(query);
+        const titleMatch = (item.formTitle || '').toLowerCase().includes(query);
+        return idMatch || urlMatch || titleMatch;
+      });
+    }
+
     if (state.history.length === 0) {
       if (emptyState) emptyState.style.display = 'flex';
       el.historyListContainer.style.display = 'none';
@@ -2209,53 +2312,144 @@
     }
 
     if (emptyState) emptyState.style.display = 'none';
-    el.historyListContainer.style.display = 'flex';
-    el.historyListContainer.style.flexDirection = 'column';
-    el.historyListContainer.style.gap = '12px';
+    el.historyListContainer.style.display = 'block';
 
-    state.history.forEach((item) => {
-      const card = document.createElement('div');
-      card.className = 'stat-box';
-      card.style.cursor = 'pointer';
-
-      const isSuccess = item.status === 'completed';
-      const statusDot = isSuccess ? 'green' : (item.status === 'stopped' ? 'red' : 'amber');
-      const dateStr = new Date(item.createdAt).toLocaleString();
-
-      card.innerHTML = `
-        <div style="display: flex; justify-content: space-between; align-items: flex-start;">
-          <div>
-            <div style="font-size: 14px; font-weight: 600; color: var(--text);">${escapeHtml(item.formTitle)}</div>
-            <div style="font-size: 12px; color: var(--text-muted);">${escapeHtml(item.formUrl)}</div>
-          </div>
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <span class="badge ${item.dryRun ? 'badge-browser' : 'badge-http'}">${item.dryRun ? 'DRY RUN' : 'LIVE'}</span>
-            <span class="status-dot ${statusDot}"></span>
-            <span style="font-size: 12px; font-weight: 500;">${item.status}</span>
-          </div>
-        </div>
-        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--text-secondary); margin-top: 8px;">
-          <span>Submitted: <strong>${item.completed} / ${item.total}</strong></span>
-          <span class="tabular">${dateStr}</span>
+    if (filtered.length === 0) {
+      el.historyListContainer.innerHTML = `
+        <div class="empty-state-inner" style="padding: 32px 16px; text-align: center;">
+          <p class="helper-text">No runs match your search "${escapeHtml(query)}".</p>
         </div>
       `;
+      return;
+    }
 
-      card.onclick = () => loadHistoryBatchIntoLiveRun(item);
-      el.historyListContainer.appendChild(card);
+    // High-density structured data table matching Design Spec Section 6.3 & mockup
+    const tableWrap = document.createElement('div');
+    tableWrap.className = 'table-container';
+
+    let tableHtml = `
+      <table class="data-table history-data-table">
+        <thead>
+          <tr style="height: 38px;">
+            <th style="width: 110px;">Batch ID</th>
+            <th>Form</th>
+            <th class="tabular" style="width: 100px; text-align: center;">Responses</th>
+            <th style="width: 110px;">Status</th>
+            <th style="width: 160px;">Started At</th>
+            <th class="tabular" style="width: 90px;">Duration</th>
+            <th style="text-align: right; width: 80px;">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+    `;
+
+    filtered.forEach((item, index) => {
+      const isSuccess = item.status === 'completed';
+      const isStopped = item.status === 'stopped';
+      const statusBadge = isSuccess ? 'badge-success' : (isStopped ? 'badge-danger' : 'badge-warning');
+      const statusLabel = isSuccess ? 'Completed' : (isStopped ? 'Stopped' : (item.status ? item.status.charAt(0).toUpperCase() + item.status.slice(1) : 'Unknown'));
+      const shortId = (item.batchId || `batch-${index}`).slice(0, 8);
+      const date = new Date(item.createdAt);
+      const dateStr = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ', ' +
+                      date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+      
+      // Calculate duration
+      let durationStr = '--';
+      if (item.durationMs) {
+        const secs = Math.round(item.durationMs / 1000);
+        durationStr = secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
+      } else if (item.results && item.results.length) {
+        const totalMs = item.results.reduce((acc, r) => acc + (r.durationMs || 0), 0);
+        if (totalMs > 0) {
+          const secs = Math.round(totalMs / 1000);
+          durationStr = secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
+        }
+      }
+
+      // Format URL truncated
+      const rawUrl = item.formUrl || '';
+      let displayUrl = rawUrl;
+      try {
+        const u = new URL(rawUrl);
+        displayUrl = `${u.hostname}${u.pathname.slice(0, 18)}...`;
+      } catch (_) {
+        if (displayUrl.length > 28) displayUrl = displayUrl.slice(0, 25) + '...';
+      }
+
+      tableHtml += `
+        <tr data-batch-id="${escapeHtml(item.batchId || '')}">
+          <td>
+            <span class="monospace-text" style="font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--text);">
+              ${escapeHtml(shortId)}
+            </span>
+          </td>
+          <td>
+            <div style="font-weight: 500; color: var(--text); font-size: 13px;">${escapeHtml(item.formTitle || 'Google Form')}</div>
+            <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">${escapeHtml(displayUrl)}</div>
+          </td>
+          <td class="tabular" style="text-align: center; font-weight: 500;">
+            ${item.completed || 0} / ${item.total || 0}
+          </td>
+          <td>
+            <span class="badge ${statusBadge}">${escapeHtml(statusLabel)}</span>
+          </td>
+          <td class="tabular" style="font-size: 12px; color: var(--text-secondary);">
+            ${escapeHtml(dateStr)}
+          </td>
+          <td class="tabular" style="font-size: 12px; color: var(--text-secondary);">
+            ${escapeHtml(durationStr)}
+          </td>
+          <td style="text-align: right;">
+            <button class="btn btn-secondary btn-sm history-inspect-btn" data-batch-id="${escapeHtml(item.batchId || '')}" type="button">
+              View
+            </button>
+          </td>
+        </tr>
+      `;
+    });
+
+    tableHtml += `
+        </tbody>
+      </table>
+    `;
+
+    tableWrap.innerHTML = tableHtml;
+    el.historyListContainer.appendChild(tableWrap);
+
+    // Bind row and View button actions
+    tableWrap.querySelectorAll('.history-inspect-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const bId = btn.dataset.batchId;
+        const target = state.history.find((h) => h.batchId === bId);
+        if (target) {
+          loadHistoryBatchIntoLiveRun(target);
+        }
+      });
+    });
+
+    tableWrap.querySelectorAll('tbody tr').forEach((tr) => {
+      tr.addEventListener('click', () => {
+        const bId = tr.dataset.batchId;
+        const target = state.history.find((h) => h.batchId === bId);
+        if (target) {
+          loadHistoryBatchIntoLiveRun(target);
+        }
+      });
     });
   }
 
   function loadHistoryBatchIntoLiveRun(item) {
     state.activeBatch = { ...item };
-    el.liveEmptyState.style.display = 'none';
-    el.liveActiveWrap.style.display = 'flex';
-    el.liveRunFormTitle.textContent = item.formTitle;
-    el.liveRunBatchId.textContent = `Batch ID: ${item.batchId.slice(0, 13)}...`;
-    el.statModeBadge.textContent = item.dryRun ? 'DRY RUN' : 'LIVE';
-    el.statModeBadge.className = item.dryRun ? 'badge badge-browser' : 'badge badge-http';
+    if (el.liveRunFormTitle) el.liveRunFormTitle.textContent = item.formTitle || 'Google Form Survey';
+    if (el.liveRunBatchId) el.liveRunBatchId.textContent = `Batch ID: ${(item.batchId || '').slice(0, 13)}...`;
+    if (el.statModeBadge) {
+      el.statModeBadge.textContent = item.dryRun ? 'DRY RUN' : 'LIVE';
+      el.statModeBadge.className = item.dryRun ? 'badge badge-browser' : 'badge badge-http';
+    }
 
-    el.pauseBatchBtn.disabled = true;
-    el.stopBatchBtn.disabled = true;
+    if (el.pauseBatchBtn) el.pauseBatchBtn.disabled = true;
+    if (el.stopBatchBtn) el.stopBatchBtn.disabled = true;
 
     updateProgressStats();
     renderTableHeader();
@@ -2263,7 +2457,7 @@
     renderDistributionStats();
     renderTerminalLogs();
     updateStatusIndicator();
-    switchView('new-batch');
+    switchView('live-run');
   }
 
   /* ------------------------------------------------------------------ *
