@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const fs = require('fs');
 const dotenv = require('dotenv');
 const { v4: uuidv4 } = require('uuid');
 const { Groq } = require('groq-sdk');
@@ -9,14 +10,14 @@ let chromium = null;
 try {
   chromium = require('playwright').chromium;
 } catch (_) {
-  // Graceful fallback for serverless environments (Netlify) where Chromium is not available
+  // Graceful fallback for serverless environments (Vercel/Netlify) where Chromium is not available
 }
 
 // Load environment variables from .env
 dotenv.config();
 
 const DEFAULT_SERVER_GROQ_KEY = process.env.GROQ_API_KEY || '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';
-const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT);
+const isServerless = Boolean(process.env.VERCEL || process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT);
 
 const {
   runFormAutomation,
@@ -31,11 +32,13 @@ const quotaService = require('./services/quotaService');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Netlify path rewrite middleware (handles /.netlify/functions/api redirects)
+// Serverless / Vercel path rewrite middleware
 app.use((req, res, next) => {
   if (req.url.startsWith('/.netlify/functions/api')) {
     req.url = req.url.replace('/.netlify/functions/api', '/api');
     if (req.url === '/api') req.url = '/';
+  } else if (req.url.startsWith('/api/index.js')) {
+    req.url = req.url.replace('/api/index.js', '') || '/';
   }
   next();
 });
@@ -61,8 +64,11 @@ app.use((req, res, next) => {
   next();
 });
 
-// Serve frontend static assets
-app.use(express.static(path.join(__dirname, '../client')));
+// Serve frontend static assets (checks public first for Vercel, client as fallback)
+const staticDir = fs.existsSync(path.join(__dirname, '../public'))
+  ? path.join(__dirname, '../public')
+  : path.join(__dirname, '../client');
+app.use(express.static(staticDir));
 
 /**
  * In-Memory Batch State Manager
@@ -70,7 +76,34 @@ app.use(express.static(path.join(__dirname, '../client')));
  */
 const batches = new Map();
 
+function getBatchCounters(batch) {
+  let completed = 0;
+  let failed = 0;
+  if (batch.respondents && Array.isArray(batch.respondents)) {
+    for (const r of batch.respondents) {
+      if (r.status === 'done') completed++;
+      else if (r.status === 'failed') failed++;
+    }
+  } else if (batch.results && Array.isArray(batch.results)) {
+    for (const r of batch.results) {
+      if (r.status === 'done' || r.success === true) completed++;
+      else if (r.status === 'failed' || r.success === false) failed++;
+    }
+  } else {
+    completed = batch.completed || 0;
+    failed = batch.failed || 0;
+  }
+  const total = batch.total || 0;
+  const processed = Math.min(completed + failed, total);
+  const remaining = Math.max(0, total - processed);
+  return { completed, failed, processed, remaining };
+}
+
 function broadcastToBatch(batch, eventName, data) {
+  batch.seq = (batch.seq || 0) + 1;
+  if (data && typeof data === 'object') {
+    data.seq = batch.seq;
+  }
   const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
   batch.clients.forEach((clientRes) => {
     try {
@@ -84,7 +117,7 @@ function broadcastToBatch(batch, eventName, data) {
 function addBatchLog(batch, level, message, step = null) {
   const logEntry = {
     id: uuidv4(),
-    timestamp: new Date().toLocaleTimeString(),
+    timestamp: new Date().toISOString(),
     level,
     message,
     step,
@@ -315,20 +348,35 @@ async function handleBatchStart(req, res) {
   let committedCount = 0;
   const reservedCount = requiresQuota ? numResponses : 0;
 
+  const respondents = Array.from({ length: numResponses }, (_, i) => ({
+    index: i,
+    idempotencyKey: `${batchId}:${i}`,
+    status: 'queued',
+    submitted: false,
+    attempts: [],
+    respondentName: `Respondent #${i + 1}`,
+    durationMs: 0,
+    answers: [],
+  }));
+
   const batchState = {
     id: batchId,
     formUrl,
     total: numResponses,
     completed: 0,
     failed: 0,
+    processed: 0,
+    remaining: numResponses,
     status: 'running',
     paused: false,
     dryRun: isDryRun,
     logs: [],
     results: [],
+    respondents,
+    seq: 0,
     aborted: false,
     clients: new Set(),
-    createdAt: Date.now(),
+    createdAt: new Date().toISOString(),
     clientId,
     clientIp,
     options: {
@@ -374,14 +422,28 @@ async function handleBatchStart(req, res) {
         isPaused: () => batchState.paused,
         onLog: (level, msg, step) => addBatchLog(batchState, level, msg, step),
         onProgress: (progress) => {
-          batchState.completed = progress.completed;
-          batchState.failed = progress.failed;
-          if (progress.status) batchState.status = progress.status;
-          if (progress.currentResult) {
-            batchState.results.push(progress.currentResult);
+          if (progress.records && Array.isArray(progress.records)) {
+            batchState.respondents = progress.records;
+          } else if (progress.currentResult && typeof progress.currentResult.index === 'number') {
+            batchState.respondents[progress.currentResult.index] = progress.currentResult;
+          }
 
+          const counters = getBatchCounters(batchState);
+          batchState.completed = counters.completed;
+          batchState.failed = counters.failed;
+          batchState.processed = counters.processed;
+          batchState.remaining = counters.remaining;
+          batchState.results = batchState.respondents.filter((r) => r.status === 'done' || r.status === 'failed');
+
+          if (progress.status) batchState.status = progress.status;
+          if (batchState.processed >= batchState.total && batchState.status === 'running') {
+            batchState.status = 'completed';
+          }
+
+          if (progress.currentResult) {
             // Quota: Only live submissions using the default server API key count against the 200 quota
-            if (requiresQuota && progress.currentResult.success) {
+            if (requiresQuota && progress.currentResult.status === 'done' && !progress.currentResult._quotaCommitted) {
+              progress.currentResult._quotaCommitted = true;
               committedCount++;
               quotaService.commit(clientId, clientIp, 1);
             }
@@ -393,14 +455,23 @@ async function handleBatchStart(req, res) {
             total: batchState.total,
             completed: batchState.completed,
             failed: batchState.failed,
+            processed: batchState.processed,
+            remaining: batchState.remaining,
+            records: batchState.respondents,
             status: batchState.status,
             paused: batchState.paused,
             dryRun: batchState.dryRun,
             currentResult: progress.currentResult || null,
-            isFinal: progress.isFinal || false,
+            isFinal: progress.isFinal || batchState.processed >= batchState.total,
           });
         },
       });
+
+      const finalCounters = getBatchCounters(batchState);
+      batchState.completed = finalCounters.completed;
+      batchState.failed = finalCounters.failed;
+      batchState.processed = finalCounters.processed;
+      batchState.remaining = finalCounters.remaining;
 
       if (!batchState.aborted && batchState.status !== 'stopped') {
         batchState.status = 'completed';
@@ -410,9 +481,12 @@ async function handleBatchStart(req, res) {
         total: batchState.total,
         completed: batchState.completed,
         failed: batchState.failed,
+        processed: batchState.processed,
+        remaining: batchState.remaining,
         status: batchState.status,
         dryRun: batchState.dryRun,
-        results: batchState.results,
+        records: batchState.respondents,
+        results: batchState.respondents,
       });
     } catch (err) {
       console.error(`Batch ${batchId} failed:`, err);
@@ -586,16 +660,22 @@ app.get('/api/stream-progress/:batchId', (req, res) => {
   batch.clients.add(res);
 
   // Send initial snapshot
+  const counters = getBatchCounters(batch);
   const initialPayload = {
     batchId,
     status: batch.status,
     paused: Boolean(batch.paused),
     dryRun: Boolean(batch.dryRun),
     total: batch.total,
-    completed: batch.completed,
-    failed: batch.failed,
+    completed: counters.completed,
+    failed: counters.failed,
+    processed: counters.processed,
+    remaining: counters.remaining,
+    seq: batch.seq || 0,
+    createdAt: batch.createdAt,
+    records: batch.respondents || batch.results,
     logs: batch.logs,
-    results: batch.results,
+    results: batch.respondents || batch.results,
   };
   res.write(`event: init\ndata: ${JSON.stringify(initialPayload)}\n\n`);
 
@@ -632,11 +712,14 @@ function handlePause(req, res) {
   batch.paused = true;
   batch.status = 'paused';
   addBatchLog(batch, 'warn', 'Batch paused by user.');
+  const pauseCounters = getBatchCounters(batch);
   broadcastToBatch(batch, 'paused', {
     batchId,
     status: 'paused',
-    completed: batch.completed,
-    failed: batch.failed,
+    completed: pauseCounters.completed,
+    failed: pauseCounters.failed,
+    processed: pauseCounters.processed,
+    remaining: pauseCounters.remaining,
     total: batch.total,
   });
 
@@ -660,11 +743,14 @@ function handleResume(req, res) {
   batch.paused = false;
   batch.status = 'running';
   addBatchLog(batch, 'info', 'Batch resumed by user.');
+  const resumeCounters = getBatchCounters(batch);
   broadcastToBatch(batch, 'resumed', {
     batchId,
     status: 'running',
-    completed: batch.completed,
-    failed: batch.failed,
+    completed: resumeCounters.completed,
+    failed: resumeCounters.failed,
+    processed: resumeCounters.processed,
+    remaining: resumeCounters.remaining,
     total: batch.total,
   });
 
@@ -689,10 +775,13 @@ function handleStop(req, res) {
   batch.paused = false;
   batch.status = 'stopped';
   addBatchLog(batch, 'warn', 'Cancel request received. Aborting remaining submissions...');
+  const stopCounters = getBatchCounters(batch);
   broadcastToBatch(batch, 'stopped', {
     batchId,
-    completed: batch.completed,
-    failed: batch.failed,
+    completed: stopCounters.completed,
+    failed: stopCounters.failed,
+    processed: stopCounters.processed,
+    remaining: stopCounters.remaining,
     total: batch.total,
     status: 'stopped',
   });
@@ -713,18 +802,22 @@ app.post('/api/stop-batch/:batchId', handleStop);
 app.get('/api/active-batch', (req, res) => {
   for (const [id, batch] of batches.entries()) {
     if (batch.status === 'running' || batch.status === 'paused') {
+      const counters = getBatchCounters(batch);
       return res.json({
         active: true,
         batchId: id,
         id,
         formUrl: batch.formUrl,
         total: batch.total,
-        completed: batch.completed,
-        failed: batch.failed,
+        completed: counters.completed,
+        failed: counters.failed,
+        processed: counters.processed,
+        remaining: counters.remaining,
         status: batch.status,
         paused: Boolean(batch.paused),
         dryRun: Boolean(batch.dryRun),
         createdAt: batch.createdAt,
+        records: batch.respondents || batch.results,
       });
     }
   }
@@ -742,16 +835,23 @@ app.get('/api/batch-status/:batchId', (req, res) => {
     return res.status(404).json({ error: `Batch '${batchId}' not found.` });
   }
 
+  const counters = getBatchCounters(batch);
+  const records = batch.respondents || batch.results;
   return res.json({
     batchId,
     status: batch.status,
     paused: Boolean(batch.paused),
     total: batch.total,
-    completed: batch.completed,
-    failed: batch.failed,
+    completed: counters.completed,
+    failed: counters.failed,
+    processed: counters.processed,
+    remaining: counters.remaining,
+    seq: batch.seq || 0,
+    createdAt: batch.createdAt,
+    records,
     logsCount: batch.logs.length,
-    resultsCount: batch.results.length,
-    results: batch.results,
+    resultsCount: records.length,
+    results: records,
     logs: batch.logs,
   });
 });
@@ -860,7 +960,10 @@ app.get('/no-identity-form', (req, res) => {
 
 // Catch-all route to serve SPA
 app.use((req, res) => {
-  res.sendFile(path.join(__dirname, '../client/index.html'));
+  const indexPath = fs.existsSync(path.join(__dirname, '../public/index.html'))
+    ? path.join(__dirname, '../public/index.html')
+    : path.join(__dirname, '../client/index.html');
+  res.sendFile(indexPath);
 });
 
 // Start server (only when not in test or serverless environment)

@@ -73,7 +73,7 @@
     logFilter: 'all',
     logSearch: '',
     selectedResult: null,
-    isServerless: Boolean(window.location.hostname.includes('netlify.app') || window.location.hostname.includes('.functions.net')),
+    isServerless: Boolean(window.location.hostname.includes('vercel.app') || window.location.hostname.includes('netlify.app') || window.location.hostname.includes('.functions.net')),
   };
 
   window.__formAutoState = state;
@@ -197,11 +197,19 @@
     liveActiveWrap: document.getElementById('liveActiveWrap'),
     liveRunFormTitle: document.getElementById('liveRunFormTitle'),
     liveRunBatchId: document.getElementById('liveRunBatchId'),
+    liveStartTime: document.getElementById('liveStartTime'),
+    batchIdCopyBtn: document.getElementById('batchIdCopyBtn'),
+    liveCompletedActions: document.getElementById('liveCompletedActions'),
+    downloadResultsBtn: document.getElementById('downloadResultsBtn'),
+    runAgainBtn: document.getElementById('runAgainBtn'),
     statModeBadge: document.getElementById('statModeBadge'),
     statProgressVal: document.getElementById('statProgressVal'),
+    statProgressSubtext: document.getElementById('statProgressSubtext'),
     statProgressPct: document.getElementById('statProgressPct'),
     circularProgressRing: document.getElementById('circularProgressRing'),
     metricCompletedCount: document.getElementById('metricCompletedCount'),
+    metricFailedCount: document.getElementById('metricFailedCount'),
+    metricCardFailed: document.getElementById('metricCardFailed'),
     metricRemainingCount: document.getElementById('metricRemainingCount'),
     statElapsedVal: document.getElementById('statElapsedVal'),
     statEtaVal: document.getElementById('statEtaVal'),
@@ -227,9 +235,12 @@
     // Terminal Log
     terminalBody: document.getElementById('terminalBody'),
     terminalFilterBtns: document.querySelectorAll('.term-btn[data-filter]'),
+    logFilterSelect: document.getElementById('logFilterSelect'),
     logSearchInput: document.getElementById('logSearchInput'),
     copyLogsBtn: document.getElementById('copyLogsBtn'),
     clearLogsBtn: document.getElementById('clearLogsBtn'),
+    clearLogBtn: document.getElementById('clearLogBtn'),
+    downloadLogBtn: document.getElementById('downloadLogBtn'),
 
     // Drawer & Modal
     drawerBackdrop: document.getElementById('drawerBackdrop'),
@@ -1248,18 +1259,58 @@
       });
     }
 
-    const copyBtn = el.copyLogsBtn || document.getElementById('downloadLogBtn');
-    if (copyBtn) {
-      copyBtn.addEventListener('click', () => {
-        const text = Array.from(el.terminalBody.querySelectorAll('.log-line'))
-          .map((el) => el.textContent)
-          .join('\n');
-        navigator.clipboard.writeText(text);
-        showToast('Logs copied to clipboard', 'info');
+    // Copy Batch ID Button
+    if (el.batchIdCopyBtn) {
+      el.batchIdCopyBtn.addEventListener('click', () => {
+        const id = state.activeBatch?.batchId || state.activeBatch?.id;
+        if (id) {
+          navigator.clipboard.writeText(id);
+          el.batchIdCopyBtn.classList.add('copied');
+          setTimeout(() => el.batchIdCopyBtn.classList.remove('copied'), 1500);
+          showToast(`Copied Batch ID: ${id.slice(0, 12)}...`, 'info');
+        }
       });
     }
 
-    const clearBtn = el.clearLogsBtn || document.getElementById('clearLogBtn');
+    // Live Completed Actions
+    if (el.downloadResultsBtn) {
+      el.downloadResultsBtn.addEventListener('click', exportBatchCsv);
+    }
+
+    if (el.runAgainBtn) {
+      el.runAgainBtn.addEventListener('click', () => {
+        switchView('new-batch');
+      });
+    }
+
+    // Terminal Filter Select dropdown
+    if (el.logFilterSelect) {
+      el.logFilterSelect.addEventListener('change', (e) => {
+        state.logFilter = e.target.value;
+        filterLogLines();
+      });
+    }
+
+    if (el.downloadLogBtn) {
+      el.downloadLogBtn.addEventListener('click', () => {
+        const text = Array.from(el.terminalBody.querySelectorAll('.log-line'))
+          .map((el) => el.textContent)
+          .join('\n');
+        const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const bId = (state.activeBatch?.id || 'live').slice(0, 8);
+        a.download = `FormAuto-logs-${bId}.txt`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('Logs downloaded', 'info');
+      });
+    }
+
+    const clearBtn = el.clearLogsBtn || el.clearLogBtn || document.getElementById('clearLogBtn');
     if (clearBtn) {
       clearBtn.addEventListener('click', () => {
         el.terminalBody.innerHTML = '';
@@ -1543,12 +1594,54 @@
   /* ------------------------------------------------------------------ *
    * SSE REAL-TIME CONNECTION
    * ------------------------------------------------------------------ */
+  function formatLocalTime(isoOrTimestamp) {
+    if (!isoOrTimestamp) return '--:--';
+    try {
+      const d = new Date(isoOrTimestamp);
+      if (isNaN(d.getTime())) return String(isoOrTimestamp);
+      return d.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    } catch (_) {
+      return String(isoOrTimestamp);
+    }
+  }
+
+  function formatLocalDate(isoOrTimestamp) {
+    if (!isoOrTimestamp) return '--';
+    try {
+      const d = new Date(isoOrTimestamp);
+      if (isNaN(d.getTime())) return String(isoOrTimestamp);
+      return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + formatLocalTime(d);
+    } catch (_) {
+      return String(isoOrTimestamp);
+    }
+  }
+
+  function deriveBatchCounters(batch) {
+    if (!batch) return;
+    let completed = 0;
+    let failed = 0;
+    const records = batch.records || batch.results || [];
+    for (const r of records) {
+      if (!r) continue;
+      if (r.status === 'done' || (r.success === true && r.status !== 'failed')) completed++;
+      else if (r.status === 'failed' || r.success === false) failed++;
+    }
+    batch.completed = completed;
+    batch.failed = failed;
+    batch.processed = Math.min(completed + failed, batch.total);
+    batch.remaining = Math.max(0, batch.total - batch.processed);
+    if (batch.processed >= batch.total && batch.status === 'running') {
+      batch.status = 'completed';
+    }
+  }
+
   function connectSseStream(batchId) {
     if (state.sseSource) {
       state.sseSource.close();
       state.sseSource = null;
     }
 
+    state.lastAppliedSeq = 0;
     const streamUrl = apiUrl(`/api/stream-progress/${batchId}`);
     const sse = new EventSource(streamUrl);
     state.sseSource = sse;
@@ -1566,12 +1659,22 @@
       try {
         const data = JSON.parse(e.data);
         if (state.activeBatch) {
-          state.activeBatch.completed = data.completed || 0;
-          state.activeBatch.failed = data.failed || 0;
+          if (data.seq) state.lastAppliedSeq = data.seq;
+          if (data.records && Array.isArray(data.records)) {
+            state.activeBatch.records = data.records;
+          } else if (data.results) {
+            state.activeBatch.records = data.results;
+          }
+          state.activeBatch.results = (state.activeBatch.records || []).filter((r) => r && (r.status === 'done' || r.status === 'failed'));
+          deriveBatchCounters(state.activeBatch);
+
           state.activeBatch.status = data.status || 'running';
           state.activeBatch.paused = Boolean(data.paused);
           state.activeBatch.logs = data.logs || [];
-          state.activeBatch.results = data.results || [];
+          if (data.createdAt) {
+            state.activeBatch.createdAt = data.createdAt;
+            if (el.liveStartTime) el.liveStartTime.textContent = 'Started: ' + formatLocalTime(data.createdAt);
+          }
 
           updateProgressStats();
           renderResponsesTable();
@@ -1585,14 +1688,28 @@
       try {
         const data = JSON.parse(e.data);
         if (state.activeBatch) {
-          state.activeBatch.completed = data.completed || 0;
-          state.activeBatch.failed = data.failed || 0;
-          state.activeBatch.status = data.status || 'running';
+          if (data.seq && data.seq <= state.lastAppliedSeq) {
+            return; // Deduplicate already-applied sequence
+          }
+          if (data.seq) state.lastAppliedSeq = data.seq;
+
+          if (data.records && Array.isArray(data.records)) {
+            state.activeBatch.records = data.records;
+          } else if (data.currentResult && typeof data.currentResult.index === 'number') {
+            if (!state.activeBatch.records) {
+              state.activeBatch.records = Array.from({ length: state.activeBatch.total });
+            }
+            state.activeBatch.records[data.currentResult.index] = data.currentResult;
+          }
+
+          state.activeBatch.results = (state.activeBatch.records || []).filter((r) => r && (r.status === 'done' || r.status === 'failed'));
+          deriveBatchCounters(state.activeBatch);
+
+          if (data.status) state.activeBatch.status = data.status;
           state.activeBatch.paused = Boolean(data.paused);
 
           if (data.currentResult) {
-            state.activeBatch.results.push(data.currentResult);
-            appendResponseRow(data.currentResult);
+            upsertResponseRow(data.currentResult);
             renderDistributionStats();
           }
 
@@ -1600,7 +1717,7 @@
           updateStatusIndicator();
 
           // Refresh usage meter on success
-          if (!state.activeBatch.dryRun && data.currentResult?.success) {
+          if (!state.activeBatch.dryRun && data.currentResult?.status === 'done') {
             fetchUsage();
           }
         }
@@ -1672,15 +1789,18 @@
           if (res.ok) {
             const snap = await res.json();
             if (snap && state.activeBatch) {
-              state.activeBatch.completed = snap.completed;
-              state.activeBatch.failed = snap.failed;
+              if (snap.seq) state.lastAppliedSeq = snap.seq;
+              if (snap.records) state.activeBatch.records = snap.records;
+              else if (snap.results) state.activeBatch.records = snap.results;
+              state.activeBatch.results = (state.activeBatch.records || []).filter((r) => r && (r.status === 'done' || r.status === 'failed'));
+              deriveBatchCounters(state.activeBatch);
               state.activeBatch.status = snap.status;
               state.activeBatch.paused = snap.paused;
-              if (snap.results) state.activeBatch.results = snap.results;
               if (snap.logs) state.activeBatch.logs = snap.logs;
               updateProgressStats();
               renderResponsesTable();
               renderTerminalLogs();
+              updateStatusIndicator();
             }
           }
         } catch (_) {}
@@ -1707,8 +1827,10 @@
     el.liveActiveDot.style.display = 'none';
     el.reconnectingBanner.classList.remove('visible');
 
-    el.pauseBatchBtn.disabled = true;
-    el.stopBatchBtn.disabled = true;
+    if (state.activeBatch) {
+      state.activeBatch.status = finalStatus;
+      deriveBatchCounters(state.activeBatch);
+    }
 
     updateStatusIndicator();
     updateProgressStats();
@@ -1716,7 +1838,9 @@
     fetchUsage();
 
     const title = finalStatus === 'completed' ? 'Batch Completed!' : 'Batch Stopped';
-    showToast(`${title} (${state.activeBatch.completed}/${state.activeBatch.total} submitted)`, finalStatus === 'completed' ? 'success' : 'warning');
+    const comp = state.activeBatch ? state.activeBatch.completed : 0;
+    const tot = state.activeBatch ? state.activeBatch.total : 0;
+    showToast(`${title} (${comp}/${tot} submitted)`, finalStatus === 'completed' ? 'success' : 'warning');
   }
 
   /* ------------------------------------------------------------------ *
@@ -1766,17 +1890,24 @@
    * STATS, PROGRESS & TIMER
    * ------------------------------------------------------------------ */
   function resetLiveRunStats() {
-    el.statProgressVal.textContent = `0 / ${state.activeBatch.total}`;
+    const tot = state.activeBatch?.total || 0;
+    el.statProgressVal.textContent = `0 of ${tot}`;
+    if (el.statProgressSubtext) el.statProgressSubtext.textContent = '0 succeeded, 0 failed';
     el.statElapsedVal.textContent = '00:00';
     el.statEtaVal.textContent = '--:--';
     el.statFailuresVal.textContent = '0';
+    el.statFailuresVal.classList.remove('has-failures');
     el.liveProgressBar.style.width = '0%';
     if (el.statProgressPct) el.statProgressPct.textContent = '0%';
     if (el.circularProgressRing) el.circularProgressRing.style.strokeDashoffset = '213.6';
     if (el.metricCompletedCount) el.metricCompletedCount.textContent = '0';
-    if (el.metricRemainingCount) el.metricRemainingCount.textContent = String(state.activeBatch.total);
+    if (el.metricFailedCount) {
+      el.metricFailedCount.textContent = '0';
+      el.metricCardFailed?.classList.remove('has-failures');
+    }
+    if (el.metricRemainingCount) el.metricRemainingCount.textContent = String(tot);
     el.liveStatusLabel.textContent = 'Running';
-    el.liveStatusDot.className = 'status-dot green';
+    el.liveStatusDot.className = 'status-dot blue pulsing';
     el.responsesTableBody.innerHTML = '';
     el.responsesTabCount.textContent = '0';
     el.terminalBody.innerHTML = '';
@@ -1790,25 +1921,37 @@
       el.statElapsedVal.textContent = formatTime(elapsedSec);
 
       // ETA estimation
-      const processed = state.activeBatch.completed + state.activeBatch.failed;
-      if (processed > 0 && processed < state.activeBatch.total) {
+      const { completed = 0, failed = 0, total = 0 } = state.activeBatch;
+      const processed = completed + failed;
+      const remaining = Math.max(0, total - processed);
+
+      if (remaining === 0) {
+        if (el.statEtaVal) el.statEtaVal.textContent = 'Done';
+      } else if (processed > 0) {
         const avgSec = elapsedSec / processed;
-        const remaining = Math.round(avgSec * (state.activeBatch.total - processed));
-        el.statEtaVal.textContent = formatTime(remaining);
+        const etaSec = Math.round(avgSec * remaining);
+        if (el.statEtaVal) el.statEtaVal.textContent = formatTime(etaSec);
       }
     }, 1000);
   }
 
   function updateProgressStats() {
     if (!state.activeBatch) return;
-    const { completed, failed, total } = state.activeBatch;
-    const processed = completed + failed;
+    const { completed = 0, failed = 0, total = 0, status } = state.activeBatch;
+    const processed = Math.min(completed + failed, total);
+    const remaining = Math.max(0, total - processed);
 
-    el.statProgressVal.textContent = `${processed} / ${total}`;
-    el.statFailuresVal.textContent = String(failed);
+    if (el.statProgressVal) el.statProgressVal.textContent = `${processed} of ${total}`;
+    if (el.statProgressSubtext) el.statProgressSubtext.textContent = `${completed} succeeded, ${failed} failed`;
 
-    const pct = total > 0 ? Math.round((processed / total) * 100) : 0;
-    el.liveProgressBar.style.width = `${pct}%`;
+    if (el.statFailuresVal) {
+      el.statFailuresVal.textContent = String(failed);
+      if (failed > 0) el.statFailuresVal.classList.add('has-failures');
+      else el.statFailuresVal.classList.remove('has-failures');
+    }
+
+    const pct = total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : 0;
+    if (el.liveProgressBar) el.liveProgressBar.style.width = `${pct}%`;
     if (el.statProgressPct) el.statProgressPct.textContent = `${pct}%`;
     if (el.circularProgressRing) {
       const circumference = 213.6;
@@ -1816,32 +1959,57 @@
       el.circularProgressRing.style.strokeDashoffset = String(offset);
     }
     if (el.metricCompletedCount) el.metricCompletedCount.textContent = String(completed);
-    if (el.metricRemainingCount) el.metricRemainingCount.textContent = String(Math.max(0, total - processed));
+    if (el.metricFailedCount) {
+      el.metricFailedCount.textContent = String(failed);
+      if (failed > 0) el.metricCardFailed?.classList.add('has-failures');
+      else el.metricCardFailed?.classList.remove('has-failures');
+    }
+    if (el.metricRemainingCount) el.metricRemainingCount.textContent = String(remaining);
     if (el.responsesTabCount) el.responsesTabCount.textContent = String(processed);
+
+    if (status === 'completed' || remaining === 0) {
+      if (el.statEtaVal) el.statEtaVal.textContent = status === 'completed' ? 'Done' : '00:00';
+    }
   }
 
   function updateStatusIndicator() {
     if (!state.activeBatch) return;
     const { status, paused } = state.activeBatch;
 
+    const isFinished = status === 'completed' || status === 'stopped' || status === 'error' || status === 'failed';
+
+    if (isFinished) {
+      if (el.liveCompletedActions) el.liveCompletedActions.style.display = 'flex';
+      if (el.stopBatchBtn) el.stopBatchBtn.style.display = 'none';
+      if (el.pauseBatchBtn) el.pauseBatchBtn.style.display = 'none';
+      if (el.statModeBadge) el.statModeBadge.style.display = 'none';
+      if (el.statEtaVal) el.statEtaVal.textContent = status === 'completed' ? 'Done' : '00:00';
+    } else {
+      if (el.liveCompletedActions) el.liveCompletedActions.style.display = 'none';
+      if (el.stopBatchBtn) el.stopBatchBtn.style.display = 'inline-flex';
+      if (el.pauseBatchBtn) el.pauseBatchBtn.style.display = 'inline-flex';
+      if (el.statModeBadge) el.statModeBadge.style.display = 'inline-block';
+    }
+
     if (paused || status === 'paused') {
       el.liveStatusDot.className = 'status-dot amber';
       el.liveStatusLabel.textContent = 'Paused';
       el.pauseBtnLabel.textContent = 'Resume';
     } else if (status === 'running') {
-      el.liveStatusDot.className = 'status-dot green';
+      el.liveStatusDot.className = 'status-dot blue pulsing';
       el.liveStatusLabel.textContent = 'Running';
       el.pauseBtnLabel.textContent = 'Pause';
+      el.pauseBatchBtn.disabled = false;
+      el.stopBatchBtn.disabled = false;
     } else if (status === 'completed') {
-      el.liveStatusDot.className = 'status-dot blue';
+      el.liveStatusDot.className = 'status-dot green';
       el.liveStatusLabel.textContent = 'Completed';
-      el.pauseBatchBtn.disabled = true;
-      el.stopBatchBtn.disabled = true;
     } else if (status === 'stopped') {
-      el.liveStatusDot.className = 'status-dot red';
+      el.liveStatusDot.className = 'status-dot gray';
       el.liveStatusLabel.textContent = 'Stopped';
-      el.pauseBatchBtn.disabled = true;
-      el.stopBatchBtn.disabled = true;
+    } else if (status === 'failed' || status === 'error') {
+      el.liveStatusDot.className = 'status-dot red';
+      el.liveStatusLabel.textContent = 'Failed';
     }
   }
 
@@ -1869,24 +2037,79 @@
     el.responsesTableHead.innerHTML = headersHtml;
   }
 
+  function exportBatchCsv() {
+    if (!state.activeBatch) return;
+    const records = state.activeBatch.records || state.activeBatch.results || [];
+    const questions = state.parsedQuestions || [];
+    const questionTitles = questions.map((q) => q.title || `Question ${q.index + 1}`);
+
+    const headers = ['#', 'Respondent Name', 'Email', 'Persona', 'Archetype', 'Method', 'Status', 'Duration (s)', ...questionTitles, 'Outcome'];
+    const rows = [headers.map((h) => `"${h.replace(/"/g, '""')}"`).join(',')];
+
+    records.forEach((r, idx) => {
+      if (!r) return;
+      const rowAnswers = questions.map((q) => {
+        const found = (r.answers || []).find((a) => a.questionId === q.id || a.questionText === q.title);
+        const val = found ? (Array.isArray(found.answer) ? found.answer.join('; ') : String(found.answer ?? '')) : '';
+        return `"${val.replace(/"/g, '""')}"`;
+      });
+
+      const outcome = r.status === 'done' ? (r.confirmationText || 'Recorded') : (r.error || 'Failed');
+      const row = [
+        r.index !== undefined ? r.index + 1 : idx + 1,
+        `"${(r.respondentName || '').replace(/"/g, '""')}"`,
+        `"${(r.respondentEmail || '').replace(/"/g, '""')}"`,
+        `"${(r.persona || '').replace(/"/g, '""')}"`,
+        `"${(r.archetypeName || '').replace(/"/g, '""')}"`,
+        `"${(r.method || '').replace(/"/g, '""')}"`,
+        `"${(r.status || '').replace(/"/g, '""')}"`,
+        r.durationMs ? (r.durationMs / 1000).toFixed(1) : '',
+        ...rowAnswers,
+        `"${outcome.replace(/"/g, '""')}"`,
+      ];
+      rows.push(row.join(','));
+    });
+
+    const csvContent = 'data:text/csv;charset=utf-8,' + encodeURIComponent(rows.join('\n'));
+    const link = document.createElement('a');
+    link.setAttribute('href', csvContent);
+    const shortId = (state.activeBatch.id || state.activeBatch.batchId || 'results').slice(0, 8);
+    link.setAttribute('download', `FormAuto-batch-${shortId}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    showToast('Downloaded submissions CSV', 'success');
+  }
+
   function renderResponsesTable() {
     if (!state.activeBatch) return;
     el.responsesTableBody.innerHTML = '';
-    state.activeBatch.results.forEach((res) => appendResponseRow(res));
+    const records = state.activeBatch.records || state.activeBatch.results || [];
+    records.forEach((res) => {
+      if (res && (res.status === 'done' || res.status === 'failed')) {
+        upsertResponseRow(res);
+      }
+    });
   }
 
-  function appendResponseRow(res) {
+  function upsertResponseRow(res) {
     const hasName = state.hasIdentityFields?.name;
     const hasEmail = state.hasIdentityFields?.email;
-    const rowIdx = el.responsesTableBody.querySelectorAll('tr').length + 1;
+    const index = typeof res.index === 'number' ? res.index : (typeof res.iterationIndex === 'number' ? res.iterationIndex : 0);
+    const rowIdx = index + 1;
 
-    const tr = document.createElement('tr');
-    tr.dataset.index = String(rowIdx - 1);
+    let tr = el.responsesTableBody.querySelector(`tr[data-index="${index}"]`);
+    if (!tr) {
+      tr = document.createElement('tr');
+      tr.dataset.index = String(index);
+      el.responsesTableBody.appendChild(tr);
+    }
+
     tr.onclick = () => openRespondentDrawer(res, rowIdx);
 
-    const isSuccess = res.success !== false && res.status !== 'failed';
-    const statusDotClass = isSuccess ? 'green' : 'red';
-    const statusText = isSuccess ? 'Done' : 'Failed';
+    const isSuccess = res.success !== false && res.status === 'done';
+    const statusDotClass = isSuccess ? 'green' : (res.status === 'failed' ? 'red' : 'amber');
+    const statusText = isSuccess ? 'Done' : (res.status === 'failed' ? 'Failed' : 'Running');
 
     const method = res.method || (res.dryRun ? 'Dry Run' : 'Browser');
     const methodBadgeClass = method === 'HTTP' ? 'badge-http' : 'badge-browser';
@@ -1910,7 +2133,6 @@
     rowHtml += `<td class="tabular" style="text-align: right; color: var(--text-muted);">${res.durationMs ? (res.durationMs / 1000).toFixed(1) + 's' : '--'}</td>`;
 
     tr.innerHTML = rowHtml;
-    el.responsesTableBody.appendChild(tr);
   }
 
   function openRespondentDrawer(res, rowIdx) {
@@ -2037,25 +2259,27 @@
     state.activeBatch.logs.forEach((log) => appendTerminalLogLine(log));
   }
 
+  function formatLogMessage(rawMsg) {
+    if (!rawMsg) return '';
+    // Collapse Google Form URLs to .../formResponse with title hover
+    const urlPattern = /(https?:\/\/docs\.google\.com\/forms\/d\/e\/[a-zA-Z0-9_-]+(\/[^\s]+)?)/g;
+    let safeMsg = escapeHtml(rawMsg);
+    safeMsg = safeMsg.replace(urlPattern, (fullUrl) => {
+      const endpoint = fullUrl.includes('formResponse') ? 'formResponse' : (fullUrl.includes('viewform') ? 'viewform' : 'form');
+      return `<span class="log-url-pill" title="${fullUrl}">.../${endpoint}</span>`;
+    });
+    return safeMsg;
+  }
+
   function appendTerminalLogLine(log) {
     const div = document.createElement('div');
     div.className = 'log-line';
     div.dataset.level = log.level || 'info';
 
-    // Format timestamp cleanly as [HH:MM:SS]
-    let timeStr = log.timestamp || '';
-    if (!timeStr) {
-      const now = new Date();
-      timeStr = now.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    } else if (timeStr.includes('T')) {
-      try {
-        const d = new Date(timeStr);
-        timeStr = d.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      } catch (_) {}
-    }
-    if (!timeStr.startsWith('[')) timeStr = `[${timeStr}]`;
+    // Format timestamp cleanly as [HH:MM:SS] using centralized helper
+    const timeStr = `[${formatLocalTime(log.timestamp || new Date())}]`;
 
-    // Semantic event stream icons matching Design Spec Section 5.4 & mockup
+    // Semantic event stream icons matching Design Spec
     let icon = '▶';
     let iconClass = 'info';
     const msg = log.message || '';
@@ -2075,10 +2299,12 @@
       iconClass = 'info';
     }
 
+    const formattedMsg = formatLogMessage(msg);
+
     div.innerHTML = `
       <span class="log-time tabular">${escapeHtml(timeStr)}</span>
       <span class="log-icon ${iconClass}">${icon}</span>
-      <span class="log-msg">${escapeHtml(msg)}</span>
+      <span class="log-msg">${formattedMsg}</span>
     `;
 
     el.terminalBody.appendChild(div);

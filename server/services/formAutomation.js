@@ -635,7 +635,25 @@ async function createIsolatedContext(browser) {
 }
 
 /**
- * Direct HTTP POST submission for standard Google Forms (Fast Hybrid Path).
+ * Checks whether a form is eligible for high-speed direct HTTP submission.
+ */
+function isHttpSubmissionSupported(formUrl, questions) {
+  if (!formUrl || !formUrl.includes('docs.google.com/forms')) return false;
+  if (!questions || questions.length === 0) return false;
+  const hasEntryIds = questions.some((q) => Boolean(q.entryId));
+  if (!hasEntryIds) return false;
+  // If a required question lacks an entryId, direct HTTP cannot fill it reliably
+  const hasMissingRequiredEntry = questions.some((q) => q.required && !q.entryId);
+  if (hasMissingRequiredEntry) return false;
+  // File uploads are unsupported via basic urlencoded HTTP
+  const hasUpload = questions.some((q) => q.type === 'file' || q.type === 'upload');
+  if (hasUpload) return false;
+  return true;
+}
+
+/**
+ * Direct HTTP POST submission for standard Google Forms (Fast Path).
+ * Verifies the actual HTML response body to determine whether Google recorded or rejected the response.
  */
 async function submitFormDirectHttp(formUrl, questions, answers, onLog = () => {}) {
   let postUrl = formUrl.replace(/\/(viewform|formResponse|edit)(\?.*)?$/, '/formResponse');
@@ -658,7 +676,10 @@ async function submitFormDirectHttp(formUrl, questions, answers, onLog = () => {
     }
   }
 
-  onLog('info', `Submitting via direct HTTP POST to ${postUrl}...`);
+  // Display clean truncated URL in log
+  const shortUrl = postUrl.length > 55 ? '...' + postUrl.slice(-35) : postUrl;
+  onLog('info', `Submitting via direct HTTP POST to ${shortUrl}...`);
+
   const response = await fetch(postUrl, {
     method: 'POST',
     headers: {
@@ -671,22 +692,62 @@ async function submitFormDirectHttp(formUrl, questions, answers, onLog = () => {
   });
 
   const responseText = await response.text();
-  const isOk =
-    response.ok ||
-    response.status === 200 ||
-    responseText.includes('Your response has been recorded') ||
-    responseText.includes('has been recorded');
 
-  if (isOk) {
-    onLog('info', `Direct HTTP POST submission successful!`);
+  // Inspect HTML body with Cheerio for real verification
+  const $ = cheerio.load(responseText);
+
+  // 1. Look for validation errors or rejection indicators from Google
+  const errorEls = $('div[role="alert"], .RHiGI, .error-message, .m2');
+  let extractedError = null;
+  if (errorEls.length > 0) {
+    extractedError = errorEls.first().text().trim();
+  }
+
+  // Check if Google redisplayed the form question blocks (indicates rejection)
+  const formQuestionsRedisplayed = $('.freebirdFormviewerViewItemList, .Qr7Oae, form[action*="formResponse"]').length > 0;
+
+  // Check for common error strings in text
+  const hasErrorText = responseText.includes('This is a required question') ||
+                       responseText.includes('Must be a valid email') ||
+                       responseText.includes('Please answer this question');
+
+  // 2. Look for confirmation text across supported locales
+  const confirmEl = $('.freebirdFormviewerViewResponseConfirmationMessage, .confirmation-message, div[role="heading"]:contains("recorded")');
+  let confirmationText = confirmEl.length > 0 ? confirmEl.first().text().trim() : null;
+
+  const successPhrases = [
+    'Your response has been recorded',
+    'has been recorded',
+    'Se ha registrado tu respuesta',
+    'Sua resposta foi registrada',
+    'Votre réponse a été enregistrée',
+    'Antwort wurde erfasst',
+    '응답이 기록되었습니다',
+    '回答を記録しました',
+    '已记录您的回答',
+    'प्रतिसाद नोंदवला गेला आहे',
+  ];
+  const hasSuccessPhrase = successPhrases.some((phrase) => responseText.includes(phrase));
+
+  if (!extractedError && !hasErrorText && !formQuestionsRedisplayed && (confirmationText || hasSuccessPhrase || (response.ok && !responseText.includes('freebirdFormviewerViewHeaderTitle')))) {
+    const finalConfirmation = confirmationText || 'Your response has been recorded.';
+    onLog('success', `Direct HTTP POST submission successful! (${finalConfirmation})`);
     return {
       success: true,
       method: 'HTTP',
-      confirmationText: 'Your response has been recorded.',
+      confirmationText: finalConfirmation,
     };
   }
 
-  throw new Error(`Direct HTTP returned status ${response.status}`);
+  // Submission was rejected by Google
+  const failureReason = extractedError || (formQuestionsRedisplayed ? 'Google Form rejected submission (required field missing or invalid format)' : `HTTP submission failed (status ${response.status})`);
+  onLog('error', `Direct HTTP POST rejected by Google: ${failureReason}`);
+  return {
+    success: false,
+    method: 'HTTP',
+    error: failureReason,
+    isGoogleRejection: true,
+  };
 }
 
 /**
@@ -773,7 +834,7 @@ async function executeSubmission({
       mood: profile.mood,
       status: 'done',
       durationMs,
-      timestamp: new Date().toLocaleTimeString(),
+      timestamp: new Date().toISOString(),
       questions,
       answers,
       confirmationText: '[DRY RUN] Generated successfully (browser submission skipped).',
@@ -781,37 +842,35 @@ async function executeSubmission({
   }
 
   // Check if eligible for high-speed direct HTTP submission
-  const isGoogleForm = formUrl.includes('docs.google.com/forms');
-  const hasEntryIds =
-    questionsCache && questionsCache.length > 0 && questionsCache.some((q) => q.entryId);
+  const httpSupported = isHttpSubmissionSupported(formUrl, questionsCache);
 
-  if (isGoogleForm && hasEntryIds) {
-    onLog('info', `[#${iterationIndex + 1}] Testing high-speed HTTP path for ${profile.name}...`, 'submitting');
-    try {
-      let answers;
-      if (mockAi) {
+  if (httpSupported) {
+    onLog('info', `[#${iterationIndex + 1}] Submitting via high-speed HTTP for ${profile.name}...`, 'submitting');
+    let answers;
+    if (mockAi) {
+      answers = generateMockResponses(questionsCache, userContext, iterationIndex, profile);
+    } else {
+      try {
+        answers = await generateFormResponses(questionsCache, userContext, apiKey, {
+          profile,
+          index: iterationIndex,
+          total,
+          alreadyUsed,
+          advanced,
+          model,
+        });
+      } catch (genErr) {
+        onLog('warn', `AI generation warning: ${genErr.message}. Falling back to variance mock.`);
         answers = generateMockResponses(questionsCache, userContext, iterationIndex, profile);
-      } else {
-        try {
-          answers = await generateFormResponses(questionsCache, userContext, apiKey, {
-            profile,
-            index: iterationIndex,
-            total,
-            alreadyUsed,
-            advanced,
-            model,
-          });
-        } catch (genErr) {
-          onLog('warn', `AI generation warning: ${genErr.message}. Falling back to variance mock.`);
-          answers = generateMockResponses(questionsCache, userContext, iterationIndex, profile);
-        }
       }
+    }
 
-      if (isAborted()) throw new Error('Batch stopped by user.');
+    if (isAborted()) throw new Error('Batch stopped by user.');
 
-      const httpRes = await submitFormDirectHttp(formUrl, questionsCache, answers, onLog);
-      const durationMs = Date.now() - startTime;
+    const httpRes = await submitFormDirectHttp(formUrl, questionsCache, answers, onLog);
+    const durationMs = Date.now() - startTime;
 
+    if (httpRes.success) {
       return {
         success: true,
         dryRun: false,
@@ -828,20 +887,44 @@ async function executeSubmission({
         mood: profile.mood,
         status: 'done',
         durationMs,
-        timestamp: new Date().toLocaleTimeString(),
+        timestamp: new Date().toISOString(),
         questions: questionsCache,
         answers,
         confirmationText: httpRes.confirmationText,
       };
-    } catch (httpErr) {
-      onLog('warn', `HTTP direct failed (${httpErr.message}). Falling back to browser automation...`);
+    } else {
+      // Rejection or failure: Return failure immediately. DO NOT fall through to Playwright!
+      return {
+        success: false,
+        dryRun: false,
+        method: 'HTTP',
+        iterationIndex,
+        respondentName: profile.name,
+        respondentEmail: profile.email,
+        age: profile.age,
+        city: profile.city,
+        persona: profile.persona,
+        personaSeed: personaLabel,
+        archetype: profile.techArchetype,
+        archetypeName: profile.techArchetypeName,
+        mood: profile.mood,
+        status: 'failed',
+        durationMs,
+        timestamp: new Date().toISOString(),
+        questions: questionsCache,
+        answers,
+        error: httpRes.error,
+        isGoogleRejection: httpRes.isGoogleRejection,
+      };
     }
   }
 
-  // Live submit with Playwright Browser
+  // Playwright runs ONLY when the HTTP path is unsupported
   if (!browser) {
-    throw new Error('Live submission requires an active browser instance.');
+    throw new Error('Live submission requires an active browser instance (form schema unsupported by direct HTTP).');
   }
+
+  onLog('info', `[#${iterationIndex + 1}] Form schema requires browser automation for ${profile.name}...`, 'submitting');
 
   if (isAborted()) throw new Error('Batch stopped by user.');
 
@@ -966,7 +1049,7 @@ async function runFormAutomation({ formUrl, userContext = '', apiKey = null, moc
 
 /**
  * Bulk Batch Automation Pipeline (supports up to 50 submissions).
- * Reuses browser instance with isolated contexts and anti-bot jitter delays.
+ * Enforces one state machine per respondent with derived counters, idempotency, and bounded retries.
  *
  * @param {Object} options
  * @param {string} options.batchId
@@ -995,6 +1078,7 @@ async function runBatchFormAutomation({
   model = null,
   advanced = {},
   cachedQuestions = null,
+  browserInstance = null,
   onProgress = () => {},
   onLog = () => {},
   isAborted = () => false,
@@ -1004,44 +1088,65 @@ async function runBatchFormAutomation({
   const modeTag = dryRun ? '[DRY RUN] ' : '';
   onLog('info', `[Batch ${batchId}] ${modeTag}Initializing batch of ${total} submissions...`, 'fetching');
 
+  // Exactly one record per respondent: { index, idempotencyKey, status, method, attempts, answers }
+  const respondentRecords = Array.from({ length: total }, (_, i) => ({
+    index: i,
+    idempotencyKey: `${batchId}:${i}`,
+    status: 'queued', // queued | generating | submitting | done | failed
+    method: null,
+    submitted: false,
+    attempts: [], // array of { method, ok, error, at }
+    answers: [],
+    respondentName: `Respondent #${i + 1}`,
+    respondentEmail: '—',
+    age: null,
+    city: null,
+    persona: 'Default',
+    archetypeName: 'Casual',
+    durationMs: 0,
+    error: null,
+    confirmationText: null,
+    timestamp: null,
+  }));
+
+  // Derive every counter from respondent records (processed can NEVER exceed total)
+  function deriveCounters() {
+    let completed = 0;
+    let failed = 0;
+    for (const r of respondentRecords) {
+      if (r.status === 'done') completed++;
+      else if (r.status === 'failed') failed++;
+    }
+    const processed = completed + failed;
+    if (processed > total) {
+      console.error(`INVARIANT ERROR: processed (${processed}) exceeded total (${total}) in batch ${batchId}!`);
+    }
+    const safeProcessed = Math.min(processed, total);
+    const remaining = Math.max(0, total - safeProcessed);
+    return { completed, failed, processed: safeProcessed, remaining };
+  }
+
   let browser = null;
-  const results = [];
-  let completed = 0;
-  let failed = 0;
   let questionsCache = Array.isArray(cachedQuestions) && cachedQuestions.length > 0 ? cachedQuestions : null;
 
   try {
-    // If questions are not cached, launch browser once to extract them
+    // If questions are not cached, extract them via pure HTTP first
     if (!questionsCache || questionsCache.length === 0) {
-      onLog('info', `[Batch ${batchId}] Performing initial question extraction...`, 'parsing');
-      browser = await chromium.launch({
-        headless: true,
-        args: [
-          '--disable-blink-features=AutomationControlled',
-          '--no-sandbox',
-          '--disable-setuid-sandbox',
-          '--disable-dev-shm-usage',
-        ],
-      });
-
-      const warmupContext = await createIsolatedContext(browser);
       try {
-        const warmupPage = await warmupContext.newPage();
-        await warmupPage.goto(formUrl, { waitUntil: 'networkidle', timeout: 30000 });
-        questionsCache = await extractFormQuestions(warmupPage, onLog);
-        onLog('info', `[Batch ${batchId}] Cached ${questionsCache.length} form questions.`);
-        await warmupPage.close().catch(() => {});
-      } finally {
-        await warmupContext.close().catch(() => {});
-      }
+        const httpExtracted = await extractFormQuestionsHttp(formUrl);
+        if (httpExtracted && httpExtracted.questions && httpExtracted.questions.length > 0) {
+          questionsCache = httpExtracted.questions;
+          onLog('info', `[Batch ${batchId}] Cached ${questionsCache.length} questions via pure HTTP parser.`);
+        }
+      } catch (_) {}
+    }
 
-      // If dry run mode, we don't need browser anymore
-      if (dryRun) {
-        await browser.close().catch(() => {});
-        browser = null;
-      }
-    } else if (!dryRun && !browser) {
-      browser = await chromium.launch({
+    const httpSupported = isHttpSubmissionSupported(formUrl, questionsCache);
+
+    // If HTTP direct is unsupported and not a dry-run, we launch Playwright browser once
+    if (!dryRun && !httpSupported) {
+      onLog('info', `[Batch ${batchId}] Form requires Playwright browser automation. Launching browser...`, 'parsing');
+      browser = browserInstance || await chromium.launch({
         headless: true,
         args: [
           '--disable-blink-features=AutomationControlled',
@@ -1050,6 +1155,19 @@ async function runBatchFormAutomation({
           '--disable-dev-shm-usage',
         ],
       });
+
+      if (!questionsCache || questionsCache.length === 0) {
+        const warmupContext = await createIsolatedContext(browser);
+        try {
+          const warmupPage = await warmupContext.newPage();
+          await warmupPage.goto(formUrl, { waitUntil: 'networkidle', timeout: 30000 });
+          questionsCache = await extractFormQuestions(warmupPage, onLog);
+          onLog('info', `[Batch ${batchId}] Cached ${questionsCache.length} form questions.`);
+          await warmupPage.close().catch(() => {});
+        } finally {
+          await warmupContext.close().catch(() => {});
+        }
+      }
     }
 
     const alreadyUsed = [];
@@ -1075,69 +1193,149 @@ async function runBatchFormAutomation({
 
       if (isAborted()) break;
 
+      const record = respondentRecords[i];
+
+      // Idempotency check: Never resubmit an already submitted respondent
+      if (record.submitted || record.status === 'done') {
+        onLog('warn', `[#${i + 1}/${total}] Respondent already marked done. Skipping duplicate attempt.`);
+        continue;
+      }
+
+      record.status = 'generating';
+      const preCounters = deriveCounters();
+      onProgress({
+        batchId,
+        iteration: i + 1,
+        total,
+        completed: preCounters.completed,
+        failed: preCounters.failed,
+        processed: preCounters.processed,
+        remaining: preCounters.remaining,
+        records: respondentRecords,
+        currentResult: record,
+        status: isPaused() ? 'paused' : 'running',
+      });
+
+      record.status = 'submitting';
       onLog('info', `>>> [Batch ${batchId}] ${modeTag}Starting submission ${i + 1} of ${total} <<<`);
 
-      try {
-        const submissionResult = await executeSubmission({
-          browser,
-          formUrl,
-          iterationIndex: i,
-          total,
-          userContext,
-          apiKey,
-          mockAi,
-          questionsCache,
-          alreadyUsed,
-          dryRun,
-          model,
-          advanced,
-          onLog,
-          isAborted,
-          isPaused,
-        });
+      // Execute with at most 1 retry for retryable network errors only
+      let attempt = 0;
+      let lastResult = null;
+      const isRetryableError = (errMsg) => {
+        if (!errMsg) return false;
+        const msg = String(errMsg).toLowerCase();
+        return (
+          msg.includes('network') ||
+          msg.includes('429') ||
+          msg.includes('500') ||
+          msg.includes('502') ||
+          msg.includes('503') ||
+          msg.includes('rate limit') ||
+          msg.includes('fetch failed')
+        );
+      };
 
-        results.push(submissionResult);
-        if (submissionResult.success) {
-          completed++;
-          const used = extractUsedSnippets(submissionResult.answers, questionsCache || []);
-          alreadyUsed.push(...used);
-          onLog('success', `[#${i + 1}/${total}] ${modeTag}Successfully recorded response!`);
-        } else {
-          failed++;
-          onLog('warn', `[#${i + 1}/${total}] Finished with warning: ${submissionResult.error}`);
+      while (attempt < 2) {
+        attempt++;
+        try {
+          lastResult = await executeSubmission({
+            browser,
+            formUrl,
+            iterationIndex: i,
+            total,
+            userContext,
+            apiKey,
+            mockAi,
+            questionsCache,
+            alreadyUsed,
+            dryRun,
+            model,
+            advanced,
+            onLog,
+            isAborted,
+            isPaused,
+          });
+
+          if (lastResult.success) {
+            record.attempts.push({
+              method: lastResult.method,
+              ok: true,
+              at: new Date().toISOString(),
+            });
+            break; // Succeeded
+          } else {
+            record.attempts.push({
+              method: lastResult.method,
+              ok: false,
+              error: lastResult.error,
+              at: new Date().toISOString(),
+            });
+
+            // Google rejection is non-retryable; stop retrying
+            if (!isRetryableError(lastResult.error) || attempt >= 2) {
+              break;
+            }
+            onLog('warn', `[#${i + 1}/${total}] Retryable error: ${lastResult.error}. Retrying attempt 2/2 in 1s...`);
+            await sleep(1000);
+          }
+        } catch (err) {
+          record.attempts.push({
+            method: httpSupported ? 'HTTP' : 'Browser',
+            ok: false,
+            error: err.message,
+            at: new Date().toISOString(),
+          });
+          lastResult = {
+            success: false,
+            error: err.message,
+            method: httpSupported ? 'HTTP' : 'Browser',
+          };
+          if (!isRetryableError(err.message) || attempt >= 2) {
+            break;
+          }
+          onLog('warn', `[#${i + 1}/${total}] Execution error: ${err.message}. Retrying in 1s...`);
+          await sleep(1000);
         }
-
-        onProgress({
-          batchId,
-          iteration: i + 1,
-          total,
-          completed,
-          failed,
-          currentResult: submissionResult,
-          status: isPaused() ? 'paused' : 'running',
-        });
-      } catch (err) {
-        failed++;
-        onLog('error', `[#${i + 1}/${total}] Execution error: ${err.message}`);
-        const failItem = {
-          iterationIndex: i,
-          success: false,
-          error: err.message,
-          respondentName: 'Respondent #' + (i + 1),
-          status: 'failed',
-          timestamp: new Date().toLocaleTimeString(),
-        };
-        results.push(failItem);
-        onProgress({
-          batchId,
-          iteration: i + 1,
-          total,
-          completed,
-          failed,
-          currentResult: failItem,
-          status: isPaused() ? 'paused' : 'running',
-        });
       }
+
+      // Finalize record state
+      record.status = lastResult.success ? 'done' : 'failed';
+      record.submitted = Boolean(lastResult.success);
+      record.method = lastResult.method;
+      record.answers = lastResult.answers || [];
+      record.respondentName = lastResult.respondentName || `Respondent #${i + 1}`;
+      record.respondentEmail = lastResult.respondentEmail || '—';
+      record.age = lastResult.age || null;
+      record.city = lastResult.city || null;
+      record.persona = lastResult.persona || 'Default';
+      record.archetypeName = lastResult.archetypeName || 'Casual';
+      record.durationMs = lastResult.durationMs || 0;
+      record.error = lastResult.error || null;
+      record.confirmationText = lastResult.confirmationText || null;
+      record.timestamp = new Date().toISOString();
+
+      if (lastResult.success) {
+        const used = extractUsedSnippets(lastResult.answers, questionsCache || []);
+        alreadyUsed.push(...used);
+        onLog('success', `[#${i + 1}/${total}] ${modeTag}Successfully recorded response! (${lastResult.method})`);
+      } else {
+        onLog('error', `[#${i + 1}/${total}] Submission failed: ${lastResult.error}`);
+      }
+
+      const counters = deriveCounters();
+      onProgress({
+        batchId,
+        iteration: i + 1,
+        total,
+        completed: counters.completed,
+        failed: counters.failed,
+        processed: counters.processed,
+        remaining: counters.remaining,
+        records: respondentRecords,
+        currentResult: record,
+        status: isPaused() ? 'paused' : 'running',
+      });
 
       // Anti-bot jitter delay between submissions (unless it's the last submission or aborted)
       if (i < total - 1 && !isAborted()) {
@@ -1146,7 +1344,6 @@ async function runBatchFormAutomation({
         const pauseMs = randomDelay(delayMin, delayMax);
         onLog('info', `Anti-bot cooldown: pausing ${(pauseMs / 1000).toFixed(1)}s before next submission...`);
 
-        // Chunk sleep to react promptly if aborted or paused
         const startPause = Date.now();
         while (Date.now() - startPause < pauseMs) {
           if (isAborted()) break;
@@ -1159,22 +1356,33 @@ async function runBatchFormAutomation({
     }
 
     const finalStatus = isAborted() ? 'stopped' : 'completed';
-    onLog('info', `[Batch ${batchId}] ${modeTag}Finished with status: ${finalStatus.toUpperCase()} (${completed} succeeded, ${failed} failed).`, 'completed');
+    const finalCounters = deriveCounters();
+    onLog(
+      'info',
+      `[Batch ${batchId}] ${modeTag}Finished with status: ${finalStatus.toUpperCase()} (${finalCounters.completed} succeeded, ${finalCounters.failed} failed).`,
+      'completed'
+    );
 
     const summary = {
       batchId,
       total,
-      completed,
-      failed,
+      completed: finalCounters.completed,
+      failed: finalCounters.failed,
+      processed: finalCounters.processed,
+      remaining: finalCounters.remaining,
       status: finalStatus,
-      results,
+      records: respondentRecords,
+      results: respondentRecords,
     };
 
     onProgress({
       batchId,
       total,
-      completed,
-      failed,
+      completed: finalCounters.completed,
+      failed: finalCounters.failed,
+      processed: finalCounters.processed,
+      remaining: finalCounters.remaining,
+      records: respondentRecords,
       status: finalStatus,
       isFinal: true,
       summary,
@@ -1182,7 +1390,7 @@ async function runBatchFormAutomation({
 
     return summary;
   } finally {
-    if (browser) {
+    if (browser && !browserInstance) {
       await browser.close().catch(() => {});
     }
   }
@@ -1198,4 +1406,6 @@ module.exports = {
   runFormAutomation,
   runBatchFormAutomation,
   humanType,
+  isHttpSubmissionSupported,
+  submitFormDirectHttp,
 };

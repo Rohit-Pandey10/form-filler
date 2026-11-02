@@ -6,8 +6,11 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node server/index.js",
-    "build": "node -e \"console.log('Build completed successfully for Netlify.')\"",
-    "test": "node test/verify.test.js"
+    "build": "node -e \"console.log('Build completed successfully for Vercel.')\"",
+    "test": "node test/verify.test.js",
+    "test:runner": "node test/runner.test.js",
+    "test:vercel": "node test/vercel.test.js",
+    "test:audit": "node test/theme-audit.js"
   },
   "keywords": [],
   "author": "",

@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT);
+const isServerless = Boolean(process.env.VERCEL || process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT);
 const DATA_DIR = isServerless ? path.join('/tmp', 'form-filler-data') : path.join(__dirname, '../../data');
 const USAGE_FILE = path.join(DATA_DIR, 'usage.json');
 

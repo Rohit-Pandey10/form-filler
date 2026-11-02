@@ -6,4 +6,8 @@ graphify-out/
 data/*.json
 data/*.tmp
 !data/.gitkeep
+.vercel/
+artifacts/
+
+
 
