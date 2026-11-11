@@ -57,7 +57,7 @@
    * APPLICATION STATE
    * ------------------------------------------------------------------ */
   const state = {
-    currentView: 'new-batch',
+    currentView: 'landing',
     settings: { ...DEFAULT_SETTINGS },
     history: [],
     usage: { used: 0, limit: 400, remaining: 400, maxPerBatch: 50 },
@@ -84,6 +84,7 @@
   const el = {
     // Nav & Sidebar
     sidebar: document.getElementById('sidebar'),
+    brandHomeLink: document.getElementById('brandHomeLink'),
     menuToggleBtn: document.getElementById('menuToggleBtn'),
     pageTitleBreadcrumb: document.getElementById('pageTitleBreadcrumb'),
     pageDescriptionText: document.getElementById('pageDescriptionText'),
@@ -98,8 +99,13 @@
     themeBtns: document.querySelectorAll('.theme-btn'),
     backendBanner: document.getElementById('backendBanner'),
 
+    // Landing Hero Elements
+    landingAutomateBtn: document.getElementById('landingAutomateBtn'),
+    landingMockCardTrigger: document.getElementById('landingMockCardTrigger'),
+
     // Views
     views: {
+      'landing': document.getElementById('view-landing'),
       'new-batch': document.getElementById('view-new-batch'),
       'live-run': document.getElementById('view-live-run'),
       'history': document.getElementById('view-history'),
@@ -511,6 +517,21 @@
       });
     });
 
+    if (el.landingAutomateBtn) {
+      el.landingAutomateBtn.addEventListener('click', () => switchView('new-batch'));
+    }
+
+    if (el.landingMockCardTrigger) {
+      el.landingMockCardTrigger.addEventListener('click', () => switchView('new-batch'));
+    }
+
+    if (el.brandHomeLink) {
+      el.brandHomeLink.addEventListener('click', (e) => {
+        e.preventDefault();
+        switchView('landing');
+      });
+    }
+
     if (el.menuToggleBtn) {
       el.menuToggleBtn.addEventListener('click', () => {
         el.sidebar.classList.toggle('open');
@@ -553,7 +574,10 @@
       }
     });
 
-    if (viewName === 'new-batch') {
+    if (viewName === 'landing') {
+      el.pageTitleBreadcrumb.textContent = 'Overview';
+      el.pageDescriptionText.textContent = 'Simulate realistic audiences for any Google Form with autonomous AI personas';
+    } else if (viewName === 'new-batch') {
       const title = state.parsedTitle || (state.parsedQuestions.length ? 'Target Form' : 'Mock Google Form');
       const qText = state.parsedQuestions.length ? `${state.parsedQuestions.length} questions` : '6 questions';
       const quotaText = getActiveApiKey() ? 'Unlimited responses (BYO key)' : `${state.usage.remaining} responses left`;

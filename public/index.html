@@ -17,6 +17,7 @@
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://form-filler-rohit.vercel.app/" />
   <meta property="og:site_name" content="FormAuto" />
+  <meta property="og:locale" content="en_US" />
   <meta property="og:title" content="FormAuto — Autonomous AI Google Form Evaluation &amp; Automation Engine" />
   <meta property="og:description" content="Simulate realistic audiences for any Google Form with diverse personas, demographic fidelity, and instant statistical analysis. 400 free responses included." />
   <meta property="og:image" content="https://form-filler-rohit.vercel.app/og-image.jpg" />
@@ -99,7 +100,7 @@
     <!-- Fixed Sidebar (232px) -->
     <nav class="sidebar" id="sidebar" aria-label="Main Navigation">
       <div class="sidebar-header">
-        <a href="#" class="brand-link" aria-label="FormAuto Homepage">
+        <a href="#" class="brand-link" id="brandHomeLink" aria-label="FormAuto Homepage">
           <svg class="brand-logo brand-logomark" width="22" height="22" viewBox="0 0 24 24" fill="var(--accent)" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
           </svg>
@@ -111,7 +112,12 @@
       </div>
 
       <div class="sidebar-nav">
-        <button class="nav-link active" data-view="new-batch" id="navNewBatch" type="button">
+        <button class="nav-link active" data-view="landing" id="navLanding" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          <span>Overview</span>
+        </button>
+
+        <button class="nav-link" data-view="new-batch" id="navNewBatch" type="button">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
           <span>New Batch</span>
         </button>
@@ -202,9 +208,131 @@
       </div>
 
       <!-- ============================================================ -->
+      <!-- VIEW 0: Landing Overview (Hero Showcase) -->
+      <!-- ============================================================ -->
+      <section id="view-landing" class="view-container active">
+        <div class="landing-hero-card">
+          <div class="landing-spotlight" aria-hidden="true"></div>
+          <div class="landing-grid-bg" aria-hidden="true"></div>
+
+          <div class="landing-content">
+            <div class="landing-hero-split">
+              <!-- Left Column: Copy & CTAs -->
+              <div class="landing-left-col">
+                <div class="landing-brand-row">
+                  <div class="landing-brand-icon">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                    </svg>
+                  </div>
+                  <span class="landing-brand-title">FormAuto</span>
+                  <span class="landing-badge-pill">AI Automation Engine</span>
+                </div>
+
+                <h1 class="landing-headline">Simulate Realistic Audiences for Any Google Form</h1>
+                <p class="landing-subheadline">
+                  Autonomous synthetic respondents with distinct demographic personas, authentic typing emulation, and instant statistical analysis powered by Groq LPUs.
+                </p>
+
+                <div class="landing-cta-row">
+                  <button id="landingAutomateBtn" class="btn btn-primary landing-cta-btn" type="button">
+                    <span>Automate Form</span>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+                  </button>
+                  <div class="landing-quota-badge">
+                    <span class="status-dot green"></span>
+                    <span>400 Free Responses</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Right Column: Interactive Floating Mockup Card -->
+              <div class="landing-right-col" id="landingMockCardTrigger" role="button" tabindex="0" title="Click to launch batch setup">
+                <div class="landing-ui-mock-card">
+                  <div class="landing-card-top">
+                    <div class="landing-window-dots">
+                      <div class="landing-w-dot"></div>
+                      <div class="landing-w-dot"></div>
+                      <div class="landing-w-dot"></div>
+                    </div>
+                    <span class="landing-card-tag">Live Batch Run Preview</span>
+                  </div>
+
+                  <div class="landing-card-url-bar">
+                    <span class="landing-url-text">docs.google.com/forms/d/e/...</span>
+                    <span class="badge badge-success" style="font-size: 10px; padding: 2px 7px;">6 Questions</span>
+                  </div>
+
+                  <div class="landing-mock-metrics">
+                    <div class="landing-metric-box">
+                      <div class="landing-metric-title">Responses</div>
+                      <div class="landing-metric-val">25 <span class="landing-metric-sub" style="font-size: 13px; font-weight: 500;">/ 25</span></div>
+                    </div>
+                    <div class="landing-metric-box">
+                      <div class="landing-metric-title">Throughput</div>
+                      <div class="landing-metric-val">&lt; 1.2s <span style="font-size: 13px; color: var(--color-green); font-weight: 500;">HTTP</span></div>
+                    </div>
+                  </div>
+
+                  <div class="landing-persona-section">
+                    <div class="landing-persona-header">
+                      <span>Persona Distribution</span>
+                      <span style="color: var(--text); font-weight: 600;">100% Mix</span>
+                    </div>
+                    <div class="landing-persona-bar">
+                      <div class="p-seg1" title="Casual 40%"></div>
+                      <div class="p-seg2" title="Tech Savvy 25%"></div>
+                      <div class="p-seg3" title="Skeptical 20%"></div>
+                      <div class="p-seg4" title="Edge Case 15%"></div>
+                    </div>
+                  </div>
+
+                  <div class="landing-mock-row">
+                    <div class="landing-row-persona">
+                      <div class="landing-avatar">PS</div>
+                      <div>
+                        <div class="landing-respondent-name">Priya Sharma · 27</div>
+                        <div class="landing-respondent-role">Senior Cloud Architect · Skeptical</div>
+                      </div>
+                    </div>
+                    <div class="landing-row-status">
+                      <span class="status-dot green"></span> Done
+                    </div>
+                  </div>
+
+                  <div class="landing-card-cta-hint">
+                    <span>Click to configure and run &rarr;</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Footer Feature Badges -->
+            <div class="landing-footer-bar">
+              <div class="landing-features-list">
+                <div class="landing-feature-item">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                  <span>No Credit Card Required</span>
+                </div>
+                <div class="landing-feature-item">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                  <span>Direct HTTP Submission</span>
+                </div>
+                <div class="landing-feature-item">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                  <span>Instant CSV Export</span>
+                </div>
+              </div>
+              <div class="landing-footer-domain">https://form-filler-rohit.vercel.app</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ -->
       <!-- VIEW 1: New Batch Setup & Live Run Split Dashboard -->
       <!-- ============================================================ -->
-      <main id="view-new-batch" class="view-container active">
+      <main id="view-new-batch" class="view-container" style="display: none;">
         <div class="new-batch-layout">
           <!-- Left Column: Configuration Card (24px padding) -->
           <div class="card" id="configCard">

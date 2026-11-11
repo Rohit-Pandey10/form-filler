@@ -46,7 +46,7 @@ async function runThemeAudit() {
   ];
 
   const themes = ['light', 'dark'];
-  const views = ['new-batch', 'live-run', 'history', 'settings'];
+  const views = ['landing', 'new-batch', 'live-run', 'history', 'settings'];
 
   const results = {
     contrastIssues: [],
@@ -108,11 +108,17 @@ async function runThemeAudit() {
             if (text && node.children.length === 0) {
               const rect = node.getBoundingClientRect();
               if (rect.width > 0 && rect.height > 0) {
+                let effectiveBg = style.backgroundColor;
+                let p = node.parentElement;
+                while (p && (effectiveBg === 'transparent' || effectiveBg === 'rgba(0, 0, 0, 0)')) {
+                  effectiveBg = window.getComputedStyle(p).backgroundColor;
+                  p = p.parentElement;
+                }
                 visibleElements.push({
                   tag: node.tagName,
                   text: text.slice(0, 40),
                   color: style.color,
-                  bgColor: style.backgroundColor,
+                  bgColor: effectiveBg,
                   fontSize: parseFloat(style.fontSize),
                   fontFamily: style.fontFamily,
                 });
@@ -121,8 +127,8 @@ async function runThemeAudit() {
 
             // Check horizontal overflow
             if (node.scrollWidth > node.clientWidth + 2 && style.overflowX !== 'auto' && style.overflowX !== 'scroll') {
-              // Ignore intentional wide tables with scroll
-              if (!node.classList.contains('table-container') && !node.classList.contains('data-table')) {
+              // Ignore intentional wide tables with scroll or text-overflow ellipsis
+              if (!node.classList.contains('table-container') && !node.classList.contains('data-table') && style.textOverflow !== 'ellipsis') {
                 overflows.push({
                   tag: node.tagName,
                   class: node.className,
@@ -143,8 +149,8 @@ async function runThemeAudit() {
           const textColor = parseRgb(el.color);
           let bgColor = parseRgb(el.bgColor);
 
-          // If background is transparent/pure zero, fallback to page background token
-          if (!bgColor || (bgColor[0] === 0 && bgColor[1] === 0 && bgColor[2] === 0 && el.bgColor.includes('0)'))) {
+          // If background is transparent/pure zero alpha, fallback to page background token
+          if (!bgColor || el.bgColor === 'transparent' || el.bgColor === 'rgba(0, 0, 0, 0)') {
             bgColor = theme === 'dark' ? [17, 17, 19] : [255, 255, 255];
           }
 
@@ -203,6 +209,13 @@ async function runThemeAudit() {
       document.documentElement.setAttribute('data-theme', t);
       localStorage.setItem('formauto_theme', t);
     }, theme);
+
+    // Navigate to new-batch setup view
+    await page.evaluate(() => {
+      const btn = document.querySelector('.nav-link[data-view="new-batch"]');
+      if (btn) btn.click();
+    });
+    await page.waitForTimeout(300);
 
     // Quick-fill mock form URL
     await page.click('#quickFillMockBtn');
