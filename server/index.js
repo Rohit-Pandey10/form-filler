@@ -6,18 +6,21 @@ const dotenv = require('dotenv');
 const { v4: uuidv4 } = require('uuid');
 const { Groq } = require('groq-sdk');
 
-let chromium = null;
-try {
-  chromium = require('playwright').chromium;
-} catch (_) {
-  // Graceful fallback for serverless environments (Vercel/Netlify) where Chromium is not available
-}
-
 // Load environment variables from .env
 dotenv.config();
 
-const DEFAULT_SERVER_GROQ_KEY = process.env.GROQ_API_KEY || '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';
 const isServerless = Boolean(process.env.VERCEL || process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT);
+const DEFAULT_SERVER_GROQ_KEY = process.env.GROQ_API_KEY || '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';
+
+let chromium = null;
+if (!isServerless) {
+  try {
+    const pw = 'playwright';
+    chromium = require(pw).chromium;
+  } catch (_) {
+    // Graceful fallback when Chromium is not available
+  }
+}
 
 const {
   runFormAutomation,
@@ -38,8 +41,35 @@ app.use((req, res, next) => {
     req.url = req.url.replace('/.netlify/functions/api', '/api');
     if (req.url === '/api') req.url = '/';
   } else if (req.url.startsWith('/api/index.js')) {
-    req.url = req.url.replace('/api/index.js', '') || '/';
+    const urlObj = new URL(req.url, 'http://localhost');
+    const pathParam = urlObj.searchParams.get('path');
+    if (pathParam) {
+      req.url = '/api/' + pathParam;
+    } else {
+      req.url = req.url.replace('/api/index.js', '') || '/';
+      if (!req.url.startsWith('/api')) {
+        req.url = '/api' + (req.url.startsWith('/') ? req.url : '/' + req.url);
+      }
+    }
   }
+
+  // Alias known direct endpoints like /health, /models to /api/health, /api/models
+  const pathname = req.url.split('?')[0];
+  const knownApiRoutes = [
+    '/health',
+    '/models',
+    '/parse-form',
+    '/start-batch',
+    '/submit-single',
+    '/usage',
+    '/active-batch',
+    '/validate-key',
+    '/preview-sample',
+  ];
+  if (knownApiRoutes.includes(pathname)) {
+    req.url = '/api' + req.url;
+  }
+
   next();
 });
 
@@ -958,12 +988,38 @@ app.get('/no-identity-form', (req, res) => {
   res.sendFile(path.join(__dirname, '../test/no-identity-form.html'));
 });
 
-// Catch-all route to serve SPA
+// Catch-all route to serve SPA or return 404 in serverless
 app.use((req, res) => {
-  const indexPath = fs.existsSync(path.join(__dirname, '../public/index.html'))
-    ? path.join(__dirname, '../public/index.html')
-    : path.join(__dirname, '../client/index.html');
-  res.sendFile(indexPath);
+  const publicIndex = path.join(__dirname, '../public/index.html');
+  const clientIndex = path.join(__dirname, '../client/index.html');
+
+  if (fs.existsSync(publicIndex)) {
+    return res.sendFile(publicIndex);
+  }
+  if (fs.existsSync(clientIndex)) {
+    return res.sendFile(clientIndex);
+  }
+
+  // In Vercel serverless functions, static HTML is served by CDN.
+  // Return clean JSON instead of crashing with ENOENT.
+  res.status(404).json({
+    error: 'not_found',
+    message: `Cannot ${req.method} ${req.url}`,
+    serverless: isServerless,
+  });
+});
+
+// Global Express error handler
+app.use((err, req, res, next) => {
+  console.error('[Server Error]', err);
+  if (res.headersSent) {
+    return next(err);
+  }
+  res.status(500).json({
+    error: 'server_error',
+    message: err.message || 'Internal Server Error',
+    serverless: isServerless,
+  });
 });
 
 // Start server (only when not in test or serverless environment)

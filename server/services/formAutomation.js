@@ -1,8 +1,13 @@
+const isServerless = Boolean(process.env.VERCEL || process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT);
+
 let chromium = null;
-try {
-  chromium = require('playwright').chromium;
-} catch (_) {
-  // Graceful fallback for serverless environments (Netlify) where Chromium is not available
+if (!isServerless) {
+  try {
+    const pw = 'playwright';
+    chromium = require(pw).chromium;
+  } catch (_) {
+    // Graceful fallback when Chromium is not available
+  }
 }
 
 const cheerio = require('cheerio');
