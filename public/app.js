@@ -129,7 +129,7 @@
     quotaRemainingBadge: document.getElementById('quotaRemainingBadge'),
     countChips: document.querySelectorAll('.count-chip'),
     countPresetsControl: document.getElementById('countPresetsControl'),
-    countPresetBtns: document.querySelectorAll('.count-preset-btn'),
+    countPresetBtns: document.querySelectorAll('.count-preset-btn, #countPresetsControl button, .segmented-btn[data-count]'),
 
     // Step indicators
     stepBadge1: document.getElementById('stepBadge1'),
@@ -698,6 +698,18 @@
           updateCountChips(count);
           updateBatchSummary();
         });
+      });
+    }
+
+    if (el.countPresetsControl) {
+      el.countPresetsControl.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-count]');
+        if (!btn || btn.disabled) return;
+        const count = clampCount(btn.dataset.count);
+        el.responseCountInput.value = count;
+        el.responseCountSlider.value = count;
+        updateCountChips(count);
+        updateBatchSummary();
       });
     }
 
