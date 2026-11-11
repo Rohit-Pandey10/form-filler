@@ -60,7 +60,7 @@
     currentView: 'new-batch',
     settings: { ...DEFAULT_SETTINGS },
     history: [],
-    usage: { used: 0, limit: 200, remaining: 200, maxPerBatch: 50 },
+    usage: { used: 0, limit: 400, remaining: 400, maxPerBatch: 50 },
     parsedQuestions: [],
     hasIdentityFields: { name: false, email: false, phone: false, age: false, city: false },
     parsedFormUrl: '',
@@ -178,7 +178,7 @@
     batchSummaryLine: document.getElementById('batchSummaryLine'),
 
     // Live Run Panel & Run Preview Card
-    liveEmptyState: document.getElementById('liveEmptyState'),
+    liveEmptyState: document.getElementById('liveIdleState'),
     previewSummaryForm: document.getElementById('previewSummaryForm'),
     previewSummaryCount: document.getElementById('previewSummaryCount'),
     previewSummaryEta: document.getElementById('previewSummaryEta'),
@@ -362,7 +362,7 @@
       if (text) text.textContent = 'Using your key (Unlimited)';
     } else {
       if (dot) dot.className = 'key-status-dot active';
-      if (text) text.textContent = 'Using server key (200 limit)';
+      if (text) text.textContent = 'Using server key (400 limit)';
     }
   }
 
@@ -423,8 +423,8 @@
         const data = await res.json();
         state.usage = {
           used: data.used || 0,
-          limit: data.limit || 200,
-          remaining: data.remaining !== undefined ? data.remaining : 200,
+          limit: data.limit || 400,
+          remaining: data.remaining !== undefined ? data.remaining : 400,
           maxPerBatch: data.maxPerBatch || 50,
           isUnlimited: Boolean(data.isUnlimited || userKey),
         };
@@ -559,7 +559,7 @@
       const quotaText = getActiveApiKey() ? 'Unlimited responses (BYO key)' : `${state.usage.remaining} responses left`;
       el.pageTitleBreadcrumb.textContent = 'New Batch Setup';
       el.pageDescriptionText.textContent = `${title}, ${qText}, ${quotaText}`;
-      if (el.liveEmptyState) el.liveEmptyState.style.display = 'block';
+      if (el.liveIdleState && !state.activeBatch) el.liveIdleState.style.display = 'flex';
       updateBatchSummary();
     } else if (viewName === 'live-run') {
       el.pageTitleBreadcrumb.textContent = 'Live Run';
@@ -1511,18 +1511,23 @@
     const regionBtn = el.regionFlavorControl.querySelector('.segmented-btn.active');
     const hinglishBtn = el.hinglishControl.querySelector('.segmented-btn.active');
 
+    const ageMin = parseInt(el.ageMinInput?.value, 10) || 18;
+    const ageMax = parseInt(el.ageMaxInput?.value, 10) || 45;
+    const dMin = parseInt(el.delayMinInput?.value, 10) || 3;
+    const dMax = parseInt(el.delayMaxInput?.value, 10) || 7;
+
     const payload = {
       formUrl,
       count: dryRun ? Math.min(count, 10) : count,
       userContext: el.contextInput.value.trim(),
       dryRun,
-      mockAi: false,
-      model: el.settingsDefaultModel.value,
+      mockAi: Boolean(state.settings.mockMode),
+      model: el.settingsDefaultModel ? el.settingsDefaultModel.value : (state.settings.defaultModel || 'openai/gpt-oss-20b'),
       regionFlavor: regionBtn ? regionBtn.dataset.val : 'india',
       hinglishLevel: hinglishBtn ? hinglishBtn.dataset.val : 'off',
-      ageRange: [parseInt(el.ageMinInput.value, 10) || 18, parseInt(el.ageMaxInput.value, 10) || 45],
-      minDelayMs: (parseInt(el.delayMinInput.value, 10) || 3) * 1000,
-      maxDelayMs: (parseInt(el.delayMaxInput.value, 10) || 7) * 1000,
+      ageRange: [Math.min(ageMin, ageMax), Math.max(ageMin, ageMax)],
+      minDelayMs: Math.min(dMin, dMax) * 1000,
+      maxDelayMs: Math.max(dMin, dMax) * 1000,
       archetypeWeights: getNormalizedArchetypeWeights(),
       chaos: parseInt(el.chaosSlider.value, 10) || 25,
       cachedQuestions: state.parsedQuestions.length > 0 && state.parsedFormUrl === formUrl ? state.parsedQuestions : null,
@@ -2059,11 +2064,17 @@
     el.responsesTableHead.innerHTML = headersHtml;
   }
 
-  function exportBatchCsv() {
-    if (!state.activeBatch) return;
-    const records = state.activeBatch.records || state.activeBatch.results || [];
-    const questions = state.parsedQuestions || [];
-    const questionTitles = questions.map((q) => q.title || `Question ${q.index + 1}`);
+  function exportSingleBatchCsv(batch) {
+    if (!batch) return;
+    const records = batch.records || batch.results || [];
+    let questions = batch.questions || state.parsedQuestions || [];
+    if (questions.length === 0 && records.length > 0 && records[0].answers) {
+      questions = records[0].answers.map((a, i) => ({
+        id: a.questionId,
+        title: a.questionText || `Question ${i + 1}`,
+      }));
+    }
+    const questionTitles = questions.map((q) => q.title || `Question ${(q.index || 0) + 1}`);
 
     const headers = ['#', 'Respondent Name', 'Email', 'Persona', 'Archetype', 'Method', 'Status', 'Duration (s)', ...questionTitles, 'Outcome'];
     const rows = [headers.map((h) => `"${h.replace(/"/g, '""')}"`).join(',')];
@@ -2095,12 +2106,20 @@
     const csvContent = 'data:text/csv;charset=utf-8,' + encodeURIComponent(rows.join('\n'));
     const link = document.createElement('a');
     link.setAttribute('href', csvContent);
-    const shortId = (state.activeBatch.id || state.activeBatch.batchId || 'results').slice(0, 8);
+    const shortId = (batch.id || batch.batchId || 'results').slice(0, 8);
     link.setAttribute('download', `FormAuto-batch-${shortId}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     showToast('Downloaded submissions CSV', 'success');
+  }
+
+  function exportBatchCsv() {
+    if (!state.activeBatch) {
+      showToast('No active batch to export', 'warning');
+      return;
+    }
+    exportSingleBatchCsv(state.activeBatch);
   }
 
   function renderResponsesTable() {
@@ -2278,7 +2297,7 @@
   function renderTerminalLogs() {
     if (!state.activeBatch) return;
     el.terminalBody.innerHTML = '';
-    state.activeBatch.logs.forEach((log) => appendTerminalLogLine(log));
+    (state.activeBatch.logs || []).forEach((log) => appendTerminalLogLine(log));
   }
 
   function formatLogMessage(rawMsg) {
@@ -2425,6 +2444,13 @@
           if (data.valid) {
             el.keyStatusDot.className = 'status-dot green';
             el.keyStatusText.textContent = 'Valid';
+            state.settings.apiKey = key;
+            localStorage.setItem(STORAGE_KEYS.GROQ_KEY, key);
+            updateSidebarKeyStatus();
+            renderUsageMeters();
+            updateCountPresetsQuota();
+            updateBatchSummary();
+            fetchUsage();
             showToast('Groq API Key verified successfully!', 'success');
           } else {
             el.keyStatusDot.className = 'status-dot red';
@@ -2440,6 +2466,13 @@
       });
     }
 
+    if (el.mockModeToggle) {
+      el.mockModeToggle.addEventListener('change', () => {
+        state.settings.mockMode = Boolean(el.mockModeToggle.checked);
+        localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
+      });
+    }
+
     if (el.saveSettingsBtn) {
       el.saveSettingsBtn.addEventListener('click', () => {
         const key = el.settingsApiKey.value.trim();
@@ -2447,10 +2480,25 @@
         state.settings.defaultModel = el.settingsDefaultModel.value;
         state.settings.defaultRegion = el.settingsDefaultRegion ? el.settingsDefaultRegion.value : 'india';
         state.settings.mockMode = Boolean(el.mockModeToggle?.checked);
-        state.settings.typingMin = parseInt(el.settingsTypingMin?.value, 10) || 30;
-        state.settings.typingMax = parseInt(el.settingsTypingMax?.value, 10) || 90;
-        state.settings.defaultMinDelay = parseInt(el.settingsDelayMin?.value, 10) || 3;
-        state.settings.defaultMaxDelay = parseInt(el.settingsDelayMax?.value, 10) || 7;
+
+        let tMin = parseInt(el.settingsTypingMin?.value, 10) || 30;
+        let tMax = parseInt(el.settingsTypingMax?.value, 10) || 90;
+        tMin = Math.max(5, tMin);
+        tMax = Math.max(tMin, tMax);
+        if (el.settingsTypingMin) el.settingsTypingMin.value = tMin;
+        if (el.settingsTypingMax) el.settingsTypingMax.value = tMax;
+
+        let dMin = parseInt(el.settingsDelayMin?.value, 10) || 3;
+        let dMax = parseInt(el.settingsDelayMax?.value, 10) || 7;
+        dMin = Math.max(1, dMin);
+        dMax = Math.max(dMin, dMax);
+        if (el.settingsDelayMin) el.settingsDelayMin.value = dMin;
+        if (el.settingsDelayMax) el.settingsDelayMax.value = dMax;
+
+        state.settings.typingMin = tMin;
+        state.settings.typingMax = tMax;
+        state.settings.defaultMinDelay = dMin;
+        state.settings.defaultMaxDelay = dMax;
         state.settings.isolatedContext = el.settingsIsolatedContext ? el.settingsIsolatedContext.checked : true;
         state.settings.clearCookies = Boolean(el.settingsClearCookies?.checked);
 
@@ -2490,6 +2538,10 @@
 
     if (el.clearHistoryBtn) {
       el.clearHistoryBtn.addEventListener('click', () => {
+        if (!state.history || state.history.length === 0) {
+          showToast('No history records to clear', 'info');
+          return;
+        }
         openConfirmModal('Clear Batch History?', 'Are you sure you want to remove all saved batch logs?', () => {
           state.history = [];
           localStorage.removeItem(STORAGE_KEYS.HISTORY);
@@ -2518,6 +2570,7 @@
 
   function saveBatchToHistory(batch) {
     if (!batch) return;
+    const existingIndex = state.history.findIndex((h) => h.batchId === batch.batchId);
     const historyItem = {
       batchId: batch.batchId,
       formUrl: batch.formUrl,
@@ -2527,15 +2580,21 @@
       failed: batch.failed,
       status: batch.status,
       dryRun: Boolean(batch.dryRun),
-      createdAt: batch.startTime || Date.now(),
-      results: batch.results || [],
+      createdAt: batch.startTime || batch.createdAt || Date.now(),
+      durationMs: batch.durationMs || (batch.endTime && batch.startTime ? (batch.endTime - batch.startTime) : null),
+      questions: batch.questions || state.parsedQuestions || [],
+      results: batch.results || batch.records || [],
       logs: (batch.logs || []).slice(-100),
     };
 
-    state.history.unshift(historyItem);
-    if (state.history.length > 50) state.history.pop();
+    if (existingIndex >= 0) {
+      state.history[existingIndex] = historyItem;
+    } else {
+      state.history.unshift(historyItem);
+      if (state.history.length > 50) state.history.pop();
+    }
     localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(state.history));
-    el.historyCountBadge.textContent = String(state.history.length);
+    if (el.historyCountBadge) el.historyCountBadge.textContent = String(state.history.length);
   }
 
   function renderHistoryList() {
@@ -2585,7 +2644,7 @@
             <th style="width: 110px;">Status</th>
             <th style="width: 160px;">Started At</th>
             <th class="tabular" style="width: 90px;">Duration</th>
-            <th style="text-align: right; width: 80px;">Actions</th>
+            <th style="text-align: right; width: 130px;">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -2597,9 +2656,15 @@
       const statusBadge = isSuccess ? 'badge-success' : (isStopped ? 'badge-danger' : 'badge-warning');
       const statusLabel = isSuccess ? 'Completed' : (isStopped ? 'Stopped' : (item.status ? item.status.charAt(0).toUpperCase() + item.status.slice(1) : 'Unknown'));
       const shortId = (item.batchId || `batch-${index}`).slice(0, 8);
-      const date = new Date(item.createdAt);
-      const dateStr = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ', ' +
-                      date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+      
+      let dateStr = '--';
+      if (item.createdAt) {
+        const date = new Date(item.createdAt);
+        if (!isNaN(date.getTime())) {
+          dateStr = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ', ' +
+                    date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+        }
+      }
       
       // Calculate duration
       let durationStr = '--';
@@ -2647,9 +2712,12 @@
           <td class="tabular" style="font-size: 12px; color: var(--text-secondary);">
             ${escapeHtml(durationStr)}
           </td>
-          <td style="text-align: right;">
-            <button class="btn btn-secondary btn-sm history-inspect-btn" data-batch-id="${escapeHtml(item.batchId || '')}" type="button">
+          <td style="text-align: right; white-space: nowrap;">
+            <button class="btn btn-secondary btn-sm history-inspect-btn" data-batch-id="${escapeHtml(item.batchId || '')}" type="button" title="View details in Live Run">
               View
+            </button>
+            <button class="btn btn-secondary btn-sm history-csv-btn" data-batch-id="${escapeHtml(item.batchId || '')}" type="button" title="Download CSV" style="margin-left: 6px;">
+              CSV
             </button>
           </td>
         </tr>
@@ -2676,6 +2744,17 @@
       });
     });
 
+    tableWrap.querySelectorAll('.history-csv-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const bId = btn.dataset.batchId;
+        const target = state.history.find((h) => h.batchId === bId);
+        if (target) {
+          exportSingleBatchCsv(target);
+        }
+      });
+    });
+
     tableWrap.querySelectorAll('tbody tr').forEach((tr) => {
       tr.addEventListener('click', () => {
         const bId = tr.dataset.batchId;
@@ -2689,6 +2768,9 @@
 
   function loadHistoryBatchIntoLiveRun(item) {
     state.activeBatch = { ...item };
+    if (item.questions && item.questions.length > 0) {
+      state.parsedQuestions = item.questions;
+    }
     if (el.liveRunFormTitle) el.liveRunFormTitle.textContent = item.formTitle || 'Google Form Survey';
     if (el.liveRunBatchId) el.liveRunBatchId.textContent = `Batch ID: ${(item.batchId || '').slice(0, 13)}...`;
     if (el.statModeBadge) {
@@ -2698,6 +2780,16 @@
 
     if (el.pauseBatchBtn) el.pauseBatchBtn.disabled = true;
     if (el.stopBatchBtn) el.stopBatchBtn.disabled = true;
+
+    if (el.liveCompletedActions) {
+      el.liveCompletedActions.style.display = 'flex';
+    }
+    if (el.stopBatchBtn) {
+      el.stopBatchBtn.style.display = 'none';
+    }
+
+    if (el.liveIdleState) el.liveIdleState.style.display = 'none';
+    if (el.liveActiveWrap) el.liveActiveWrap.style.display = 'block';
 
     updateProgressStats();
     renderTableHeader();
@@ -2731,8 +2823,8 @@
           results: [],
         };
 
-        el.liveEmptyState.style.display = 'none';
-        el.liveActiveWrap.style.display = 'flex';
+        if (el.liveIdleState) el.liveIdleState.style.display = 'none';
+        if (el.liveActiveWrap) el.liveActiveWrap.style.display = 'block';
         el.liveActiveDot.style.display = 'inline-block';
         el.statModeBadge.textContent = data.dryRun ? 'DRY RUN' : 'LIVE';
 

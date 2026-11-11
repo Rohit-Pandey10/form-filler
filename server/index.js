@@ -318,7 +318,7 @@ async function handleBatchStart(req, res) {
   const clientId = req.headers['x-client-id'] || req.clientId;
   const clientIp = req.clientIp;
 
-  // The 200 quota limit applies ONLY when using the default server API key.
+  // The 400 quota limit applies ONLY when using the default server API key.
   // When the user provides their own key (BYO key), submissions are UNLIMITED.
   const requiresQuota = !isDryRun && !isUsingUserKey;
 
@@ -327,7 +327,7 @@ async function handleBatchStart(req, res) {
     if (!reservation.allowed) {
       return res.status(429).json({
         error: 'quota_exceeded',
-        message: `Default server quota exceeded (200 responses max). You have ${reservation.remaining} responses remaining. Enter your own Groq API key in Settings for unlimited responses!`,
+        message: `Default server quota exceeded (400 responses max). You have ${reservation.remaining} responses remaining. Enter your own Groq API key in Settings for unlimited responses!`,
         used: reservation.used,
         limit: reservation.limit,
         remaining: reservation.remaining,
@@ -441,7 +441,7 @@ async function handleBatchStart(req, res) {
           }
 
           if (progress.currentResult) {
-            // Quota: Only live submissions using the default server API key count against the 200 quota
+            // Quota: Only live submissions using the default server API key count against the 400 quota
             if (requiresQuota && progress.currentResult.status === 'done' && !progress.currentResult._quotaCommitted) {
               progress.currentResult._quotaCommitted = true;
               committedCount++;
@@ -561,7 +561,7 @@ app.post('/api/submit-single', async (req, res) => {
     if (!reservation.allowed) {
       return res.status(429).json({
         error: 'quota_exceeded',
-        message: `Default server quota exceeded (200 responses max). You have ${reservation.remaining} responses remaining. Enter your own Groq API key in Settings for unlimited responses!`,
+        message: `Default server quota exceeded (400 responses max). You have ${reservation.remaining} responses remaining. Enter your own Groq API key in Settings for unlimited responses!`,
         used: reservation.used,
         limit: reservation.limit,
         remaining: reservation.remaining,

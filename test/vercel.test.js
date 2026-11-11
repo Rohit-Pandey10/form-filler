@@ -102,7 +102,7 @@ async function testVercelDeployment() {
   // [Test 3] Verify Writable Storage in Serverless Mode
   console.log('[Test 3] Verifying serverless storage directory...');
   const usage = quotaService.getUsage('vercel-test-client', '127.0.0.1');
-  assert.strictEqual(usage.limit, 200, 'Quota limit should be 200.');
+  assert.strictEqual(usage.limit, 400, 'Quota limit should be 400.');
   assert(fs.existsSync(path.join('/tmp', 'form-filler-data')), 'Serverless environment must write to /tmp/form-filler-data.');
   console.log('✓ Writable storage correctly located in /tmp for Vercel Serverless Functions.');
 
@@ -179,7 +179,7 @@ async function testVercelDeployment() {
       headers: { 'X-Client-Id': 'vercel-test-client' },
     });
     assert.strictEqual(usageRes.statusCode, 200);
-    assert.strictEqual(usageRes.body.limit, 200);
+    assert.strictEqual(usageRes.body.limit, 400);
     console.log(`✓ Usage endpoint returned quota: used=${usageRes.body.used}, limit=${usageRes.body.limit}, remaining=${usageRes.body.remaining}`);
 
     // [Test 10] Test Mock Form Endpoints

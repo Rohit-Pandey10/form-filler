@@ -5,8 +5,8 @@ const isServerless = Boolean(process.env.VERCEL || process.env.NETLIFY || proces
 const DATA_DIR = isServerless ? path.join('/tmp', 'form-filler-data') : path.join(__dirname, '../../data');
 const USAGE_FILE = path.join(DATA_DIR, 'usage.json');
 
-const QUOTA_PER_USER = parseInt(process.env.QUOTA_PER_USER, 10) || 200;
-const QUOTA_PER_IP = parseInt(process.env.QUOTA_PER_IP, 10) || 400;
+const QUOTA_PER_USER = parseInt(process.env.QUOTA_PER_USER, 10) || 400;
+const QUOTA_PER_IP = parseInt(process.env.QUOTA_PER_IP, 10) || 800;
 const MAX_PER_BATCH = parseInt(process.env.MAX_PER_BATCH, 10) || 50;
 const QUOTA_PERIOD = process.env.QUOTA_PERIOD || 'lifetime';
 

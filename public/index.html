@@ -3,7 +3,38 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FormAuto — Automated Form Evaluation</title>
+  <title>FormAuto — Autonomous AI Google Form Evaluation &amp; Automation Engine</title>
+  
+  <!-- Primary Meta Tags -->
+  <meta name="title" content="FormAuto — Autonomous AI Google Form Evaluation &amp; Automation Engine" />
+  <meta name="description" content="Generate high-fidelity synthetic responses and evaluate Google Forms at scale with realistic persona distributions, typing emulation, and instant statistical analysis powered by Groq LPUs. 400 free responses included." />
+  <meta name="keywords" content="Google Forms automation, AI form filler, synthetic audience generator, test form responses, Groq AI, persona simulation, Vercel" />
+  <meta name="author" content="FormAuto" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="color-scheme" content="dark light" />
+
+  <!-- Open Graph / Facebook / LinkedIn / Discord -->
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://form-filler.vercel.app/" />
+  <meta property="og:site_name" content="FormAuto" />
+  <meta property="og:title" content="FormAuto — Autonomous AI Google Form Evaluation &amp; Automation Engine" />
+  <meta property="og:description" content="Simulate realistic audiences for any Google Form with diverse personas, demographic fidelity, and instant statistical analysis. 400 free responses included." />
+  <meta property="og:image" content="/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="FormAuto — Autonomous AI Google Form Evaluation &amp; Automation Engine" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:url" content="https://form-filler.vercel.app/" />
+  <meta name="twitter:title" content="FormAuto — Autonomous AI Google Form Evaluation &amp; Automation Engine" />
+  <meta name="twitter:description" content="Simulate realistic audiences for any Google Form with diverse personas, demographic fidelity, and instant statistical analysis. 400 free responses included." />
+  <meta name="twitter:image" content="/og-image.png" />
+
+  <!-- Icons -->
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   
   <!-- Prevent theme flash before CSS loads -->
   <script>
@@ -106,7 +137,7 @@
         <div class="usage-meter">
           <div class="usage-meter-header">
             <span class="usage-meter-title">Usage Quota</span>
-            <span id="sidebarUsageText" class="usage-meter-text tabular">0 of 200 used</span>
+            <span id="sidebarUsageText" class="usage-meter-text tabular">0 of 400 used</span>
           </div>
           <div class="usage-bar-track">
             <div id="sidebarUsageBar" class="usage-bar-fill" style="width: 0%;"></div>
@@ -247,7 +278,7 @@
                   <div class="step-content">
                     <div class="step-header">
                       <label class="step-title" for="responseCountInput">Response Count</label>
-                      <span id="quotaRemainingBadge" class="step-status tabular">Remaining: 200</span>
+                      <span id="quotaRemainingBadge" class="step-status tabular">Remaining: 400</span>
                     </div>
 
                     <div class="count-controls-row">
@@ -502,7 +533,7 @@
                 </div>
                 <div class="preview-summary-row">
                   <span class="preview-summary-label">Quota After Run</span>
-                  <span id="previewSummaryQuota" class="preview-summary-val tabular">5 of 200 used (195 left)</span>
+                  <span id="previewSummaryQuota" class="preview-summary-val tabular">5 of 400 used (395 left)</span>
                 </div>
                 <div class="preview-summary-row">
                   <span class="preview-summary-label">Execution Method</span>
@@ -968,13 +999,13 @@
             </div>
             <div class="card-body">
               <p class="helper-text" style="margin-bottom: 14px;">
-                Each client has a quota of 200 live form submissions using the default server key. Supplying your own Groq API key allows unlimited submissions.
+                Each client has a quota of 400 live form submissions using the default server key. Supplying your own Groq API key allows unlimited submissions.
               </p>
 
               <div class="usage-meter" style="margin-bottom: 16px;">
                 <div class="usage-meter-header">
                   <span class="usage-meter-title">Responses Quota</span>
-                  <span id="settingsUsageText" class="usage-meter-text tabular">0 of 200 used (200 remaining)</span>
+                  <span id="settingsUsageText" class="usage-meter-text tabular">0 of 400 used (400 remaining)</span>
                 </div>
                 <div class="usage-bar-track">
                   <div id="settingsUsageBar" class="usage-bar-fill" style="width: 0%;"></div>
