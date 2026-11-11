@@ -27,7 +27,7 @@
 
   const DEFAULT_SETTINGS = {
     apiKey: '',
-    defaultModel: 'llama-3.1-8b-instant',
+    defaultModel: 'openai/gpt-oss-20b',
     defaultRegion: 'india',
     defaultHinglish: 'off',
     defaultMinDelay: 3,
@@ -384,7 +384,7 @@
       if (el.settingsApiKey) el.settingsApiKey.value = savedKey;
     }
 
-    if (el.settingsDefaultModel) el.settingsDefaultModel.value = state.settings.defaultModel || 'llama-3.1-8b-instant';
+    if (el.settingsDefaultModel) el.settingsDefaultModel.value = state.settings.defaultModel || 'openai/gpt-oss-20b';
     if (el.settingsDefaultRegion) el.settingsDefaultRegion.value = state.settings.defaultRegion || 'india';
     if (el.mockModeToggle) el.mockModeToggle.checked = Boolean(state.settings.mockMode);
     if (el.settingsTypingMin) el.settingsTypingMin.value = state.settings.typingMin || 30;

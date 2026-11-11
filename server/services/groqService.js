@@ -7,8 +7,8 @@ const PRIMARY_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
 const FALLBACK_MODEL = process.env.GROQ_FALLBACK_MODEL || 'openai/gpt-oss-120b';
 
 const CANDIDATE_MODELS = [
-  'qwen/qwen3.8-27b',
   'openai/gpt-oss-20b',
+  'qwen/qwen3.8-27b',
   'openai/gpt-oss-120b',
   'llama-3.1-8b-instant',
   'llama-3.3-70b-versatile',

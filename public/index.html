@@ -26,10 +26,14 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- Aceternity Atmospheric Canvas -->
+  <div class="aceternity-spotlight" aria-hidden="true"></div>
+  <div class="aceternity-grid-bg" aria-hidden="true"></div>
+
   <!-- Toast Container -->
   <div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
@@ -456,7 +460,7 @@
                 </div>
 
                 <div class="action-buttons-row">
-                  <button id="startBatchBtn" class="btn btn-primary" type="button">
+                  <button id="startBatchBtn" class="btn btn-primary btn-shimmer" type="button">
                     Start Batch
                   </button>
                   <button id="dryRunPreviewBtn" class="btn btn-secondary" type="button">
@@ -862,11 +866,11 @@
               <div class="form-subfield">
                 <label class="subfield-label" for="settingsDefaultModel">Model</label>
                 <select id="settingsDefaultModel" class="input-select">
-                  <option value="llama-3.1-8b-instant">llama-3.1-8b-instant (Ultra-Fast)</option>
-                  <option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile (High Quality)</option>
-                  <option value="openai/gpt-oss-20b">openai/gpt-oss-20b (Fast & Reliable - Recommended)</option>
+                  <option value="openai/gpt-oss-20b" selected>openai/gpt-oss-20b (Fast &amp; Reliable - Recommended)</option>
                   <option value="qwen/qwen3.8-27b">qwen/qwen3.8-27b (Complex Evaluation)</option>
                   <option value="openai/gpt-oss-120b">openai/gpt-oss-120b (Deep Reasoning)</option>
+                  <option value="llama-3.1-8b-instant">llama-3.1-8b-instant (Ultra-Fast)</option>
+                  <option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile (High Quality)</option>
                 </select>
                 <span class="helper-text" id="settingsModelInfo">Used for persona simulation and response generation.</span>
               </div>
