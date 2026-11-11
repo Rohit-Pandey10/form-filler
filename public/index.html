@@ -861,6 +861,34 @@
                   <span id="keyStatusText" class="helper-text">Not configured (uses server key if available)</span>
                 </div>
                 <span class="helper-text" style="display: block; margin-top: 6px;">Your key is stored in this browser's localStorage and used only to call Groq. Use HTTPS when hosted.</span>
+
+                <!-- Quick Helping Guide for Free & Paid Users -->
+                <div class="api-guide-card">
+                  <div class="api-guide-header">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <circle cx="12" cy="12" r="10"></circle>
+                      <line x1="12" y1="16" x2="12" y2="12"></line>
+                      <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                    </svg>
+                    <span class="api-guide-title">How to get a Free or Paid Groq API Key</span>
+                  </div>
+                  <div class="api-guide-body">
+                    <ol class="api-guide-steps">
+                      <li>
+                        <strong>Free Account:</strong> Go to <a href="https://console.groq.com" target="_blank" rel="noopener noreferrer" class="api-guide-link">console.groq.com</a> and sign up for free (no credit card required).
+                      </li>
+                      <li>
+                        <strong>Create Key:</strong> Click <em>API Keys</em> in the left sidebar, click <em>Create API Key</em>, copy your key (starts with <code>gsk_...</code>), and paste it above.
+                      </li>
+                      <li>
+                        <strong>Free Limits:</strong> Free accounts include high throughput and rate limits on ultra-fast models like <code>openai/gpt-oss-20b</code> and <code>qwen/qwen3.8-27b</code>.
+                      </li>
+                      <li>
+                        <strong>Paid / Higher Tiers:</strong> If you have a paid Groq plan or custom high-limit tier, you can select heavier reasoning models like <code>openai/gpt-oss-120b</code> with zero queue latency.
+                      </li>
+                    </ol>
+                  </div>
+                </div>
               </div>
 
               <div class="form-subfield">

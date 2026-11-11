@@ -2073,6 +2073,76 @@ h1, h2, h3, h4, h5, h6 {
   margin-bottom: 18px;
 }
 
+/* API Key Helping Guide Card */
+.api-guide-card {
+  margin-top: 14px;
+  padding: 14px 16px;
+  background: var(--bg-surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.api-guide-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-primary);
+}
+
+.api-guide-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.api-guide-body {
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.api-guide-steps {
+  margin: 4px 0 0 18px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.api-guide-steps li {
+  margin: 0;
+  padding: 0;
+}
+
+.api-guide-steps strong {
+  color: var(--text-primary);
+}
+
+.api-guide-steps code {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: var(--text-primary);
+}
+
+.api-guide-link {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 600;
+  transition: color 0.15s ease;
+}
+
+.api-guide-link:hover {
+  color: #0070f3;
+}
+
 .subfield-label {
   font-size: 0.85rem;
   font-weight: 600;
