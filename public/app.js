@@ -721,14 +721,24 @@
 
     el.presetChips.forEach((chip) => {
       chip.addEventListener('click', () => {
-        el.contextInput.value = chip.dataset.text;
+        const text = chip.dataset.preset || chip.dataset.text || chip.textContent.trim();
+        el.contextInput.value = text;
         el.contextInput.dispatchEvent(new Event('input'));
       });
     });
 
     // Accordion toggle
     el.accordionToggleBtn.addEventListener('click', () => {
-      el.advancedAccordion.classList.toggle('open');
+      const isHidden = el.advancedAccordion.style.display === 'none' || !el.advancedAccordion.style.display;
+      el.advancedAccordion.style.display = isHidden ? 'block' : 'none';
+      el.accordionToggleBtn.classList.toggle('expanded', isHidden);
+    });
+
+    el.accordionToggleBtn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        el.accordionToggleBtn.click();
+      }
     });
 
     // Segmented controls: Region
