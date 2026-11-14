@@ -84,6 +84,8 @@
   const el = {
     // Nav & Sidebar
     sidebar: document.getElementById('sidebar'),
+    sidebarBackdrop: document.getElementById('sidebarBackdrop'),
+    closeSidebarBtn: document.getElementById('closeSidebarBtn'),
     brandHomeLink: document.getElementById('brandHomeLink'),
     menuToggleBtn: document.getElementById('menuToggleBtn'),
     pageTitleBreadcrumb: document.getElementById('pageTitleBreadcrumb'),
@@ -508,6 +510,26 @@
   /* ------------------------------------------------------------------ *
    * NAVIGATION & VIEWS
    * ------------------------------------------------------------------ */
+  function openMobileSidebar() {
+    if (el.sidebar) el.sidebar.classList.add('open');
+    if (el.sidebarBackdrop) el.sidebarBackdrop.classList.add('open');
+    document.body.classList.add('sidebar-open-locked');
+  }
+
+  function closeMobileSidebar() {
+    if (el.sidebar) el.sidebar.classList.remove('open');
+    if (el.sidebarBackdrop) el.sidebarBackdrop.classList.remove('open');
+    document.body.classList.remove('sidebar-open-locked');
+  }
+
+  function toggleMobileSidebar() {
+    if (el.sidebar && el.sidebar.classList.contains('open')) {
+      closeMobileSidebar();
+    } else {
+      openMobileSidebar();
+    }
+  }
+
   function setupNavigation() {
     const navLinks = document.querySelectorAll('.nav-link');
     navLinks.forEach((link) => {
@@ -533,9 +555,15 @@
     }
 
     if (el.menuToggleBtn) {
-      el.menuToggleBtn.addEventListener('click', () => {
-        el.sidebar.classList.toggle('open');
-      });
+      el.menuToggleBtn.addEventListener('click', toggleMobileSidebar);
+    }
+
+    if (el.closeSidebarBtn) {
+      el.closeSidebarBtn.addEventListener('click', closeMobileSidebar);
+    }
+
+    if (el.sidebarBackdrop) {
+      el.sidebarBackdrop.addEventListener('click', closeMobileSidebar);
     }
 
     if (el.linkToSettingsFromNotice) {
@@ -609,9 +637,7 @@
       el.pageDescriptionText.textContent = 'Configure your AI key, model and execution preferences';
     }
 
-    if (window.innerWidth <= 768) {
-      el.sidebar.classList.remove('open');
-    }
+    closeMobileSidebar();
   }
 
   /* ------------------------------------------------------------------ *
@@ -2416,6 +2442,7 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         closeDrawer();
+        closeMobileSidebar();
         el.modalBackdrop.classList.remove('open');
       }
     });
