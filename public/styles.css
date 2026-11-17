@@ -170,8 +170,8 @@ body {
   color: var(--text);
   min-height: 100%;
   width: 100%;
-  max-width: 100vw;
-  display: flex;
+  margin: 0;
+  padding: 0;
   overflow-x: hidden;
   position: relative;
   transition: background-color 0.2s ease, color 0.2s ease;
@@ -202,15 +202,12 @@ h1, h2, h3, h4, h5, h6 {
 /* --------------------------------------------------------------------------
    2. APPLICATION SHELL & SIDEBAR
    -------------------------------------------------------------------------- */
-   -------------------------------------------------------------------------- */
 .app-container {
   display: flex;
   width: 100%;
-  max-width: 100vw;
   min-height: 100vh;
   position: relative;
   z-index: 1;
-  overflow-x: hidden;
 }
 
 .sidebar {
@@ -433,9 +430,8 @@ h1, h2, h3, h4, h5, h6 {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  max-width: 100%;
+  width: calc(100% - var(--sidebar-width));
   min-height: 100vh;
-  overflow-x: hidden;
 }
 
 .page-topbar {
@@ -604,6 +600,7 @@ h1, h2, h3, h4, h5, h6 {
   width: 100%;
   max-width: 1440px;
   margin: 0 auto;
+  box-sizing: border-box;
   flex: 1;
 }
 
