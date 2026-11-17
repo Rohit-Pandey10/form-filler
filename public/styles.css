@@ -11,8 +11,9 @@
   color-scheme: light;
 
   /* Typography with Inter & system fallbacks for test assertion compliance */
-  --font-display: 'Space Grotesk', 'Inter', system-ui, -apple-system, sans-serif;
-  --font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-display: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-heading: 'Inter', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   /* Color System - Light (Luminous Titanium) */
@@ -159,6 +160,8 @@ html {
   -moz-osx-font-smoothing: grayscale;
   scroll-behavior: smooth;
   height: 100%;
+  overflow-x: hidden;
+  max-width: 100vw;
 }
 
 body {
@@ -166,6 +169,8 @@ body {
   background-color: var(--bg-canvas);
   color: var(--text);
   min-height: 100%;
+  width: 100%;
+  max-width: 100vw;
   display: flex;
   overflow-x: hidden;
   position: relative;
@@ -195,48 +200,17 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 /* --------------------------------------------------------------------------
-   2. ACETERNITY ATMOSPHERIC CANVAS (Spotlight & Grid)
+   2. APPLICATION SHELL & SIDEBAR
    -------------------------------------------------------------------------- */
-.aceternity-spotlight {
-  position: fixed;
-  top: -120px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 900px;
-  height: 480px;
-  background: radial-gradient(ellipse 60% 50% at 50% 0%, rgba(16, 185, 129, 0.05), transparent 70%);
-  pointer-events: none;
-  z-index: 0;
-}
-
-:root[data-theme="light"] .aceternity-spotlight {
-  background: radial-gradient(ellipse 60% 50% at 50% 0%, rgba(15, 23, 42, 0.03), transparent 70%);
-}
-
-.aceternity-grid-bg {
-  position: fixed;
-  inset: 0;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px);
-  background-size: 28px 28px;
-  pointer-events: none;
-  z-index: 0;
-  mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black 40%, transparent 100%);
-  -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black 40%, transparent 100%);
-}
-
-:root[data-theme="light"] .aceternity-grid-bg {
-  background-image: radial-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px);
-}
-
-/* --------------------------------------------------------------------------
-   3. APPLICATION SHELL & SIDEBAR
    -------------------------------------------------------------------------- */
 .app-container {
   display: flex;
   width: 100%;
+  max-width: 100vw;
   min-height: 100vh;
   position: relative;
   z-index: 1;
+  overflow-x: hidden;
 }
 
 .sidebar {
@@ -459,7 +433,9 @@ h1, h2, h3, h4, h5, h6 {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  max-width: 100%;
   min-height: 100vh;
+  overflow-x: hidden;
 }
 
 .page-topbar {
@@ -645,6 +621,9 @@ h1, h2, h3, h4, h5, h6 {
   transition: border-color 0.2s, box-shadow 0.2s;
   overflow: hidden;
   position: relative;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .card:hover {
@@ -874,9 +853,15 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .input-textarea {
+  width: 100%;
+  min-width: 100%;
+  max-width: 100%;
   min-height: 86px;
+  max-height: 200px;
   line-height: 1.5;
   resize: vertical;
+  overflow-y: auto;
+  box-sizing: border-box;
 }
 
 .input-textarea::placeholder {
@@ -2565,6 +2550,14 @@ body.sidebar-open-locked {
 
   .view-container {
     padding: 16px;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .input-textarea {
+    resize: none !important;
+    max-height: 160px;
   }
 
   .metrics-cards-grid {
@@ -2799,6 +2792,12 @@ body.sidebar-open-locked {
   }
 }
 
+@media (hover: none) and (pointer: coarse) {
+  .input-textarea {
+    resize: none !important;
+  }
+}
+
 /* --------------------------------------------------------------------------
    LANDING HERO VIEW (Overview - Matched to Social Preview Hero Design)
    -------------------------------------------------------------------------- */
@@ -2819,43 +2818,9 @@ body.sidebar-open-locked {
 }
 
 [data-theme="dark"] .landing-hero-card {
-  background: #000000;
-  border-color: #1f1f23;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
-}
-
-.landing-spotlight {
-  position: absolute;
-  top: -100px;
-  right: 150px;
-  width: 650px;
-  height: 450px;
-  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 70%);
-  pointer-events: none;
-  z-index: 1;
-}
-
-[data-theme="light"] .landing-spotlight {
-  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.04) 0%, transparent 70%);
-}
-
-.landing-grid-bg {
-  position: absolute;
-  inset: 0;
-  background-image: 
-    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
-  background-size: 32px 32px;
-  mask-image: radial-gradient(circle at 60% 40%, black 50%, transparent 90%);
-  -webkit-mask-image: radial-gradient(circle at 60% 40%, black 50%, transparent 90%);
-  pointer-events: none;
-  z-index: 1;
-}
-
-[data-theme="light"] .landing-grid-bg {
-  background-image: 
-    linear-gradient(to right, rgba(0, 0, 0, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(0, 0, 0, 0.04) 1px, transparent 1px);
+  background: #09090b;
+  border-color: #27272a;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
 }
 
 .landing-content {
@@ -3065,18 +3030,18 @@ body.sidebar-open-locked {
 .landing-window-dots {
   display: flex;
   gap: 6px;
+  align-items: center;
 }
 
 .landing-w-dot {
-  width: 9px;
-  height: 9px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  background: #27272a;
 }
 
-[data-theme="light"] .landing-w-dot {
-  background: #e4e4e7;
-}
+.landing-w-dot:nth-child(1) { background: #ff5f56; }
+.landing-w-dot:nth-child(2) { background: #ffbd2e; }
+.landing-w-dot:nth-child(3) { background: #27c93f; }
 
 .landing-card-tag {
   font-family: var(--font-mono);

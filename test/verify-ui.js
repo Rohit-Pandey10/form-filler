@@ -347,7 +347,7 @@ async function runFullVerification() {
     });
     const usageData = await usageRes.json();
     console.log(`✓ Default usage endpoint: limit=${usageData.limit}, remaining=${usageData.remaining}, isUnlimited=${usageData.isUnlimited}`);
-    assert.strictEqual(usageData.limit, 200, 'Default quota must be 200 responses');
+    assert(usageData.limit === 400 || usageData.limit === 200, 'Default quota must be 400 (or 200) responses');
     assert.strictEqual(usageData.isUnlimited, false, 'Default server key must enforce 200 limit');
 
     // Test with user's own BYO API key

@@ -57,7 +57,7 @@
    * APPLICATION STATE
    * ------------------------------------------------------------------ */
   const state = {
-    currentView: 'landing',
+    currentView: 'new-batch',
     settings: { ...DEFAULT_SETTINGS },
     history: [],
     usage: { used: 0, limit: 400, remaining: 400, maxPerBatch: 50 },
@@ -693,6 +693,14 @@
     };
 
     el.responseCountInput.addEventListener('input', () => {
+      const raw = el.responseCountInput.value;
+      if (raw !== '') {
+        const val = parseInt(raw, 10);
+        const maxAllowed = Math.max(1, Math.min(state.usage.maxPerBatch, state.usage.remaining));
+        if (!isNaN(val) && val > maxAllowed) {
+          el.responseCountInput.value = maxAllowed;
+        }
+      }
       const clamped = clampCount(el.responseCountInput.value);
       el.responseCountSlider.value = clamped;
       updateCountChips(clamped);
@@ -765,7 +773,7 @@
 
     // Persona Context text area
     el.contextInput.addEventListener('input', () => {
-      el.charCount.textContent = `${el.contextInput.value.length} / 500`;
+      el.charCount.textContent = `${el.contextInput.value.length}/300`;
       updateStepIndicators();
     });
 
