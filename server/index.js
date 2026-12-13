@@ -11,7 +11,7 @@ const { Groq } = require('groq-sdk');
 dotenv.config();
 
 const isServerless = Boolean(process.env.VERCEL || process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT);
-const DEFAULT_SERVER_GROQ_KEY = process.env.GROQ_API_KEY || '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';
+const DEFAULT_SERVER_GROQ_KEY = process.env.GROQ_API_KEY?.trim() || null;
 
 let chromium = null;
 if (!isServerless) {
@@ -349,6 +349,15 @@ async function handleBatchStart(req, res) {
   const clientId = req.headers['x-client-id'] || req.clientId;
   const clientIp = req.clientIp;
 
+  const useMock = mockAi === true || mockAi === 'true' || (!effectiveKey && mockAi !== false);
+
+  if (!effectiveKey && !useMock && !isDryRun) {
+    return res.status(400).json({
+      error: 'no_api_key',
+      message: 'No Groq API key configured. Please set GROQ_API_KEY on the server or supply your own key in the UI Settings.',
+    });
+  }
+
   // The 400 quota limit applies ONLY when using the default server API key.
   // When the user provides their own key (BYO key), submissions are UNLIMITED.
   const requiresQuota = !isDryRun && !isUsingUserKey;
@@ -364,15 +373,6 @@ async function handleBatchStart(req, res) {
         remaining: reservation.remaining,
       });
     }
-  }
-
-  const useMock = mockAi === true || mockAi === 'true' || (!effectiveKey && mockAi !== false);
-
-  if (!effectiveKey && !useMock && !isDryRun) {
-    return res.status(400).json({
-      error: 'no_api_key',
-      message: 'No Groq API key configured. Please set your key in Settings or add GROQ_API_KEY.',
-    });
   }
 
   const batchId = uuidv4();
@@ -583,7 +583,7 @@ app.post('/api/submit-single', async (req, res) => {
   if (!effectiveKey && !useMock && !isDryRun) {
     return res.status(400).json({
       error: 'no_api_key',
-      message: 'No Groq API key configured. Please set your key in Settings or add GROQ_API_KEY.',
+      message: 'No Groq API key configured. Please set GROQ_API_KEY on the server or supply your own key in the UI Settings.',
     });
   }
 
@@ -910,7 +910,7 @@ app.all('/api/parse-and-fill', async (req, res) => {
 
   if (!effectiveKey && !useMock) {
     return res.status(400).json({
-      error: 'GROQ_API_KEY is not configured on the server. Please supply an API key in the request or enable Demo / Mock Mode.',
+      error: 'GROQ_API_KEY is not configured on the server. Please set GROQ_API_KEY, supply your own key in the UI, or enable Demo / Mock Mode.',
     });
   }
 

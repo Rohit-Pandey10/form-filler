@@ -1,6 +1,8 @@
-# AI Google Form Auto-Filler & Bulk Submissions Platform 🚀
+# AI Google Form Auto-Filler & Bulk Submissions Platform
 
 An autonomous full-stack platform built with **Node.js/Express**, **Playwright (Chromium)**, and the **Groq API (`llama-3.1-8b-instant` & `llama-3.3-70b-versatile`)**.
+
+**Live App:** [form-filler-rohit.vercel.app](https://form-filler-rohit.vercel.app)
 
 Paste any Google Form URL, select from 1 to 50 responses, and the application will automatically:
 1. Extract form questions, choices, descriptions, and required constraints via Playwright headless Chromium.
@@ -28,12 +30,12 @@ npm install
 npx playwright install chromium
 ```
 
-### 2. Configure Environment (Optional)
-Copy `.env.example` to `.env` and set your Groq API key:
+### 2. Configure Environment
+Copy `.env.example` to `.env` and set your `GROQ_API_KEY`:
 ```bash
 cp .env.example .env
 ```
-*(Note: You can also enter your Groq API key directly in the web dashboard or toggle Mock Mode for fast offline testing without an API key).*
+If `GROQ_API_KEY` is not set on the server, AI-powered endpoints will return an error prompting you to configure `GROQ_API_KEY` or supply your own key in the UI (**Settings → Bring Your Own Key**). You can also toggle **Mock Mode** for fast offline testing without an API key.
 
 ### 3. Start the Application
 ```bash
