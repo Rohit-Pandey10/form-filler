@@ -436,7 +436,7 @@ async function callGroq(groq, messages, temperature, retries = 5, preferredModel
   throw lastErr;
 }
 
-const DEFAULT_SERVER_GROQ_KEY = process.env.GROQ_API_KEY || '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';
+const DEFAULT_SERVER_GROQ_KEY = process.env.GROQ_API_KEY?.trim() || null;
 
 /* ------------------------------------------------------------------ *
  * PRIMARY EXPORT: generateFormResponses
